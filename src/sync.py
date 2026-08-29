@@ -3,8 +3,11 @@
 STUB: signatures are frozen by the Section 1 contract sync.
 """
 
+import json
 from .types import FileMeta, SyncPlan, TokenizedDocument
+from . import db
 
+DB_PATH = "index.db"
 
 def classify(files: list[FileMeta]) -> SyncPlan:
     """Diff the on-disk walk against the ``documents`` table by path + mtime.
@@ -12,14 +15,79 @@ def classify(files: list[FileMeta]) -> SyncPlan:
     Reads no file content — that is the whole point of taking ``FileMeta``
     rather than ``TokenizedDocument`` here.
     """
-    raise NotImplementedError
+    conn = db.connect(DB_PATH)
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT path, mtime FROM documents")
+        db_files = {row[0]: row[1] for row in cursor.fetchall()}
+    finally:
+        conn.close()
+
+    disk_files = {f.path: f.mtime for f in files}
+    
+    added = []
+    modified = []
+    removed = []
+    
+    for path, mtime in disk_files.items():
+        if path not in db_files:
+            added.append(path)
+        elif mtime > db_files[path]:
+            modified.append(path)
+            
+    for path in db_files:
+        if path not in disk_files:
+            removed.append(path)
+            
+    return SyncPlan(added=added, modified=modified, removed=removed)
 
 
 def apply_added_or_modified(doc: TokenizedDocument) -> None:
     """Insert-or-replace the document row, then replace all of its postings."""
-    raise NotImplementedError
+    conn = db.connect(DB_PATH)
+    try:
+        with conn:
+            # Upsert the documents row
+            conn.execute("""
+                INSERT INTO documents (path, mtime, token_count)
+                VALUES (?, ?, ?)
+                ON CONFLICT(path) DO UPDATE SET
+                    mtime=excluded.mtime,
+                    token_count=excluded.token_count
+            """, (doc.path, doc.mtime, len(doc.tokens)))
+            
+            # Delete old postings explicitly
+            cursor = conn.execute("SELECT id FROM documents WHERE path = ?", (doc.path,))
+            doc_id = cursor.fetchone()[0]
+            
+            conn.execute("DELETE FROM postings WHERE doc_id = ?", (doc_id,))
+            
+            # Aggregate tokens
+            term_positions = {}
+            for token in doc.tokens:
+                term = token.term
+                if term not in term_positions:
+                    term_positions[term] = []
+                term_positions[term].append([token.start, token.end])
+                
+            for term, positions in term_positions.items():
+                conn.execute("INSERT OR IGNORE INTO terms (term) VALUES (?)", (term,))
+                cursor = conn.execute("SELECT id FROM terms WHERE term = ?", (term,))
+                term_id = cursor.fetchone()[0]
+                
+                conn.execute("""
+                    INSERT INTO postings (term_id, doc_id, term_frequency, positions_json)
+                    VALUES (?, ?, ?, ?)
+                """, (term_id, doc_id, len(positions), json.dumps(positions)))
+    finally:
+        conn.close()
 
 
 def apply_removed(path: str) -> None:
     """Delete the document row; its postings cascade."""
-    raise NotImplementedError
+    conn = db.connect(DB_PATH)
+    try:
+        with conn:
+            conn.execute("DELETE FROM documents WHERE path = ?", (path,))
+    finally:
+        conn.close()

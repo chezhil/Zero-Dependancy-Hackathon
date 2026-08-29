@@ -7,7 +7,10 @@ real substitutions do.
 | Would normally import | Used instead | Notes |
 |---|---|---|
 | _(Person 1)_ | | |
-| _(Person 2)_ | | |
+| `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, and incremental delta sync are completely hand-rolled. |
+| `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
+| `numpy` / `scikit-learn` | `math` | Used `math.log` to implement log-smoothed TF-IDF scoring manually. |
+| `pydantic` | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
 | _(Person 3)_ | | |
 
 ## Storage: why `sqlite3` is not the trick
