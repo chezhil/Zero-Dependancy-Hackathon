@@ -6,7 +6,13 @@ real substitutions do.
 
 | Would normally import | Used instead | Notes |
 |---|---|---|
-| _(Person 1)_ | | |
+| `click` / `typer` | `argparse` | Subcommands, generated `--help`, and an exit status of 2 on a bad command line are all already in the stdlib parser. |
+| `colorama` / `rich` | Raw ANSI escapes + `sys.stdout.isatty()` | Terminal highlighting is two escape sequences; the package would exist only to write them for us. We gate on `isatty()` and `NO_COLOR` ourselves. |
+| `nltk` / `spacy` tokenizers | `re.finditer` | `finditer` hands back `.start()`/`.end()` per match, so token offsets fall out of the match objects instead of needing a second pass. |
+| `chardet` / `charset-normalizer` | `open(..., encoding="utf-8")` with an `errors="ignore"` retry | We do not need to identify the encoding, only to avoid crashing on files that are not clean UTF-8. Detection would be a guess we then ignore. |
+| `python-magic` / `filetype` | A suffix + filename table in `crawler.py` | Those packages sniff magic bytes, which means opening every candidate file — exactly what this crawler must not do. See the note below. |
+| `pathspec` / `scandir` | `os.walk` with in-place `dirnames[:]` pruning | Assigning into `dirnames` stops the walk descending into `.git`, `node_modules`, and friends without a matching library. |
+| `pytest` | `unittest` + `unittest.mock` | Fixtures become `setUp` plus `addCleanup`; `mock.patch` covers the one test that proves the crawler never opens a file. |
 | _(Person 2)_ | | |
 | _(Person 3)_ | | |
 
@@ -23,3 +29,26 @@ our code.
 _TODO (Person 3): state the choice — a fresh `sqlite3` connection per request
 thread (recommended; the web layer only reads), or one shared connection with
 `check_same_thread=False` behind a `threading.Lock`._
+
+
+## Ingestion: why the crawler never opens a file
+
+`crawler.walk` decides what is text-like from the file *name* alone, and a
+magic-byte sniff would be more accurate. It is still the wrong tool here. The
+whole pipeline is built so that `sync.classify` can rule a file unchanged from
+its path and mtime, which means an unchanged file is never opened on a re-run;
+sniffing during the walk would open every candidate on every run and give that
+property away. Extension guessing that is occasionally wrong is the cheaper
+mistake, and it is the reason `FileMeta` exists as a separate type from
+`TokenizedDocument`.
+
+## Ingestion: offsets are taken against the text as read
+
+The obvious tokenizer lowercases the document and then matches
+`\b[a-z0-9_]+\b` over the result. `str.lower()` is not length-preserving for
+every code point — `"\u0130".lower()` is two characters — so a single such
+character near the top of a file would shift every offset after it, and
+`snippets.best_snippet` re-reads the *original* file to slice those offsets.
+We match `\b[A-Za-z0-9_]+\b` against the text as read and lowercase only the
+matched run, which is always ASCII and therefore always the same length.
+Behaviour is otherwise identical, Unicode word boundaries included.

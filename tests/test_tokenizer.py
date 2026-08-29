@@ -1,12 +1,137 @@
-"""Person 1 — unittest cases for crawler + tokenizer. STUB."""
+"""Person 1 — unittest cases for crawler + tokenizer."""
 
+import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
+
+from src import crawler
+from src.tokenizer import STOP_WORDS, tokenize, tokenize_text
 
 
-class TestTokenizer(unittest.TestCase):
-    @unittest.skip("Phase 2 — tokenizer not implemented yet")
+class TokenizerTestCase(unittest.TestCase):
+    """Shared scratch directory; each test writes the files it needs."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        # macOS hands out /var/... which resolves to /private/var/...; the
+        # crawler resolves its paths, so expectations have to resolve too.
+        self.root = Path(self._tmp.name).resolve()
+
+    def write(self, name: str, content: str = "", *, binary: bytes | None = None) -> Path:
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if binary is not None:
+            path.write_bytes(binary)
+        else:
+            path.write_text(content, encoding="utf-8")
+        return path
+
+
+class TestTokenizer(TokenizerTestCase):
+    def test_empty_file_yields_no_tokens(self) -> None:
+        path = self.write("empty.txt", "")
+
+        doc = tokenize(str(path))
+
+        self.assertEqual(doc.tokens, [])
+        self.assertEqual(doc.raw_text, "")
+        self.assertEqual(doc.path, str(path))
+        self.assertEqual(doc.mtime, os.path.getmtime(path))
+
+    def test_punctuation_dropped_and_case_folded(self) -> None:
+        path = self.write("mixed.txt", "Hello, WORLD! It's a Fine_Day (really).")
+
+        terms = [token.term for token in tokenize(str(path)).tokens]
+
+        # Lowercased, punctuation gone, underscores kept as word characters,
+        # and the apostrophe splits "it's" into two candidate terms.
+        self.assertEqual(terms, ["hello", "world", "s", "fine_day", "really"])
+
+    def test_stop_words_are_stripped(self) -> None:
+        path = self.write("stops.txt", "the quick brown fox is on the log")
+
+        terms = [token.term for token in tokenize(str(path)).tokens]
+
+        self.assertEqual(terms, ["quick", "brown", "fox", "log"])
+        self.assertTrue(STOP_WORDS.isdisjoint(terms))
+
     def test_offsets_point_into_raw_text(self) -> None:
-        raise NotImplementedError
+        path = self.write("twice.txt", "Cache the cache line, then Cache again.")
+
+        doc = tokenize(str(path))
+        cache_tokens = [token for token in doc.tokens if token.term == "cache"]
+
+        self.assertEqual(len(cache_tokens), 3)
+        # Every offset pair must slice the *raw* text back to its own term —
+        # this is the contract snippets.best_snippet relies on when it
+        # re-reads the file to build an excerpt.
+        for token in doc.tokens:
+            self.assertEqual(doc.raw_text[token.start : token.end].lower(), token.term)
+        self.assertEqual(
+            [(token.start, token.end) for token in cache_tokens],
+            [(0, 5), (10, 15), (27, 32)],
+        )
+
+    def test_offsets_survive_a_length_changing_uppercase(self) -> None:
+        # "İ".lower() is two characters, so lowercasing the document before
+        # matching would shift every offset after it by one.
+        path = self.write("dotted.txt", "İstanbul harbour")
+
+        doc = tokenize(str(path))
+        harbour = next(token for token in doc.tokens if token.term == "harbour")
+
+        self.assertEqual(doc.raw_text[harbour.start : harbour.end], "harbour")
+
+    def test_undecodable_bytes_do_not_raise(self) -> None:
+        path = self.write("latin.txt", binary=b"caf\xe9 mocha")
+
+        terms = [token.term for token in tokenize(str(path)).tokens]
+
+        self.assertIn("mocha", terms)
+
+    def test_query_strings_go_through_the_same_rules(self) -> None:
+        # ranking.search() has no file path, only a query string. Both sides
+        # of the search must agree, so this is the same function.
+        self.assertEqual(
+            [token.term for token in tokenize_text("The Cache Line")],
+            ["cache", "line"],
+        )
+
+
+class TestCrawler(TokenizerTestCase):
+    def test_binary_files_and_skip_dirs_are_excluded(self) -> None:
+        self.write("notes.txt", "keep me")
+        self.write("Makefile", "all:")
+        self.write("logo.png", binary=b"\x89PNG\r\n\x1a\n")
+        self.write(".DS_Store", binary=b"\x00\x01")
+        self.write("__pycache__/notes.cpython-314.pyc", binary=b"\x00")
+        self.write(".git/config", "[core]")
+
+        found = {Path(meta.path).name for meta in crawler.walk(self.root)}
+
+        self.assertEqual(found, {"notes.txt", "Makefile"})
+
+    def test_walk_reports_mtime_without_reading_anything(self) -> None:
+        path = self.write("notes.txt", "keep me")
+
+        # If the walk opened a single file this would blow up — that is the
+        # design constraint the whole delta sync rests on.
+        with mock.patch("builtins.open", side_effect=AssertionError("read a file")):
+            found = crawler.walk(self.root)
+
+        self.assertEqual([meta.path for meta in found], [str(path)])
+        self.assertEqual(found[0].mtime, os.path.getmtime(path))
+
+    def test_results_are_sorted_for_a_stable_index(self) -> None:
+        for name in ("c.txt", "a.txt", "b/inner.txt"):
+            self.write(name, "x")
+
+        paths = [meta.path for meta in crawler.walk(self.root)]
+
+        self.assertEqual(paths, sorted(paths))
 
 
 if __name__ == "__main__":
