@@ -75,6 +75,15 @@ def _phrase_spans(
     if not terms:
         return []
 
+    # Index each term's occurrences by ordinal once. Scanning the list inside
+    # the loops below instead makes the cost occurrences x terms x occurrences,
+    # which on a document where the phrase terms are common is the difference
+    # between milliseconds and seconds.
+    by_ordinal = {
+        term: {occurrence[2]: occurrence for occurrence in occurrences}
+        for term, occurrences in positions_by_term.items()
+    }
+
     head, *tail = terms
     found: list[tuple[int, int, int]] = []
 
@@ -82,14 +91,7 @@ def _phrase_spans(
         run = [occurrence]
         ordinal = occurrence[2]
         for term in tail:
-            following = next(
-                (
-                    candidate
-                    for candidate in sorted(positions_by_term.get(term, []))
-                    if candidate[2] == ordinal + 1
-                ),
-                None,
-            )
+            following = by_ordinal.get(term, {}).get(ordinal + 1)
             if following is None:
                 run = []
                 break
@@ -116,6 +118,10 @@ def search(
     ``path`` to a directory segment (``"src"``, ``"src/tests"``). Both are
     applied in SQL, before ``limit``.
     """
+    # A negative limit would reach results[:limit] and quietly drop the last
+    # n results instead of returning none.
+    limit = max(0, limit)
+
     stripped = query.strip()
     phrase = len(stripped) >= 2 and stripped[0] == '"' and stripped[-1] == '"'
     if phrase:
@@ -130,7 +136,7 @@ def search(
             ordered_terms.append(token.term)
     phrase_terms = [token.term for token in query_tokens]
 
-    if not ordered_terms:
+    if not ordered_terms or not db.exists():
         return []
 
     conn = db.connect(db.DB_PATH)

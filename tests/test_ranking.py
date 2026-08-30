@@ -79,6 +79,17 @@ class TestRanking(unittest.TestCase):
         self.assertEqual(strict, {"adjacent.txt"})
         self.assertEqual(reversed_, set())
 
+    def test_a_negative_limit_returns_nothing(self) -> None:
+        """results[:-1] would drop the last hit rather than return none."""
+        for index in range(3):
+            sync.apply_added_or_modified(TokenizedDocument(
+                f"/tmp/n{index}.txt", 1.0, "shared", [Token("shared", 0, 6)],
+            ))
+
+        self.assertEqual(ranking.search("shared", limit=-1), [])
+        self.assertEqual(ranking.search("shared", limit=0), [])
+        self.assertEqual(len(ranking.search("shared", limit=2)), 2)
+
     def test_phrase_spans_a_stripped_stop_word(self) -> None:
         """Stop words are not indexed, so they leave no gap in the ordinals.
 

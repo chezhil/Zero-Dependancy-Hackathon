@@ -54,6 +54,17 @@ def connect(db_path: str) -> sqlite3.Connection:
     return conn
 
 
+def exists(db_path: str | None = None) -> bool:
+    """Whether an index file is actually there.
+
+    ``connect`` creates the database if it is missing, which is right for the
+    write path and wrong for the read path: running ``search`` or ``stats`` in
+    a directory that was never indexed should report that, not leave an empty
+    database behind.
+    """
+    return os.path.exists(db_path or DB_PATH)
+
+
 def reset(db_path: str | None = None) -> None:
     """Empty the index so ``cli index`` can rebuild from scratch.
 
@@ -80,6 +91,11 @@ def stats(db_path: str | None = None) -> dict[str, object]:
     size from the database file on disk.
     """
     target = db_path or DB_PATH
+    if not exists(target):
+        return {
+            "db_path": target, "db_bytes": 0, "documents": 0, "terms": 0,
+            "postings": 0, "tokens": 0, "largest": [], "most_common_terms": [],
+        }
     conn = connect(target)
     try:
         cursor = conn.cursor()
