@@ -4,24 +4,28 @@ Each person adds their own entries **as they go** — this is 30% of the score
 and it does not get written the night before. Empty bullets do not count;
 real substitutions do.
 
+Weekly download counts are from [pypistats.org](https://pypistats.org),
+fetched 30 August 2026. They are here so the scale of each substitution is
+visible rather than asserted.
+
 | Would normally import | Used instead | Notes |
 |---|---|---|
-| `click` / `typer` | `argparse` | Subcommands, generated `--help`, and an exit status of 2 on a bad command line are all already in the stdlib parser. |
-| `colorama` / `rich` | Raw ANSI escapes + `sys.stdout.isatty()` | Terminal highlighting is two escape sequences; the package would exist only to write them for us. We gate on `isatty()` and `NO_COLOR` ourselves. |
-| `nltk` / `spacy` tokenizers | `re.finditer` with a Unicode `\w+` | `finditer` hands back `.start()`/`.end()` per match, so token offsets fall out of the match objects instead of needing a second pass, and `\w` is Unicode-aware for `str` patterns without a segmentation library. |
-| `chardet` / `charset-normalizer` | `open(..., encoding="utf-8")` with an `errors="ignore"` retry | We do not need to identify the encoding, only to avoid crashing on files that are not clean UTF-8. Detection would be a guess we then ignore. |
-| `python-magic` / `filetype` | A suffix + filename table in `crawler.py` | Those packages sniff magic bytes, which means opening every candidate file — exactly what this crawler must not do. See the note below. |
+| `click` (195M/wk) / `typer` (60M/wk) | `argparse` | Subcommands, generated `--help`, and an exit status of 2 on a bad command line are all already in the stdlib parser. |
+| `colorama` (66M/wk) / `rich` | Raw ANSI escapes + `sys.stdout.isatty()` | Terminal highlighting is two escape sequences; the package would exist only to write them for us. We gate on `isatty()` and `NO_COLOR` ourselves. |
+| `nltk` (11M/wk) / `spacy` tokenizers | `re.finditer` with a Unicode `\w+` | `finditer` hands back `.start()`/`.end()` per match, so token offsets fall out of the match objects instead of needing a second pass, and `\w` is Unicode-aware for `str` patterns without a segmentation library. |
+| `charset-normalizer` (289M/wk) / `chardet` (42M/wk) | `open(..., encoding="utf-8")` with an `errors="ignore"` retry | We do not need to identify the encoding, only to avoid crashing on files that are not clean UTF-8. Detection would be a guess we then ignore. |
+| `python-magic` (7M/wk) / `filetype` | A suffix + filename table in `crawler.py` | Those packages sniff magic bytes, which means opening every candidate file — exactly what this crawler must not do. See the note below. |
 | `pathspec` / `scandir` | `os.walk` with in-place `dirnames[:]` pruning | Assigning into `dirnames` stops the walk descending into `.git`, `node_modules`, and friends without a matching library. |
 | `reprotest` / `diffoscope` | `hashlib.sha256` + `subprocess` in `tools/repro.py` | Verifying a deterministic build is two builds and a digest comparison; the reproducibility toolchain exists for artifacts far more complex than a single SQLite file. |
-| `pytest` | `unittest` + `unittest.mock` | Fixtures become `setUp` plus `addCleanup`; `mock.patch` covers the one test that proves the crawler never opens a file. |
-| `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, phrase matching, and incremental delta sync are completely hand-rolled. |
-| `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
+| `pytest` (192M/wk) | `unittest` + `unittest.mock` | Fixtures become `setUp` plus `addCleanup`; `mock.patch` covers the one test that proves the crawler never opens a file. |
+| `whoosh` (216K/wk) / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, phrase matching, and incremental delta sync are completely hand-rolled. |
+| `SQLAlchemy` (77M/wk) / `peewee` (9M/wk) | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
 | `numpy` / `scikit-learn` | `math` | Used `math.log` to implement log-smoothed TF-IDF scoring manually. |
 | SQLite's ICU extension | `sqlite3.Connection.create_function` + `str.casefold` | SQLite's built-in `LIKE` and `LOWER` fold ASCII only, so `ÖRDNER` would not match `ördner`. Registering Python's Unicode-aware casefold as a SQL function gives one rule for every alphabet without a compiled extension, and keeps the filter inside the query where the limit can still be applied after it. |
-| `pydantic` | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
-| `flask` / `fastapi` / `bottle` | `http.server.ThreadingHTTPServer` | Hand-rolled `do_GET` dispatch over two routes. A framework would bring a router, a WSGI layer, and a templating engine to serve one page and one JSON endpoint. |
-| `jinja2` | A single `static/index.html` with inline `<style>` and `<script>` | One page with no interpolated server state does not need a template engine, and it means no build step. |
-| `requests` | `urllib.request` | The only HTTP client we need is in the test suite; `urlopen` plus `HTTPError` covers status codes and bodies. |
+| `pydantic` (198M/wk) | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
+| `flask` (35M/wk) / `fastapi` / `bottle` | `http.server.ThreadingHTTPServer` | Hand-rolled `do_GET` dispatch over two routes. A framework would bring a router, a WSGI layer, and a templating engine to serve one page and one JSON endpoint. |
+| `jinja2` (134M/wk) | A single `static/index.html` with inline `<style>` and `<script>` | One page with no interpolated server state does not need a template engine, and it means no build step. |
+| `requests` (298M/wk) | `urllib.request` | The only HTTP client we need is in the test suite; `urlopen` plus `HTTPError` covers status codes and bodies. |
 | `bleach` / `markupsafe` | `html.escape` | Snippets are escaped per segment before our `<mark>` tags are added, so document text cannot break out of the markup. |
 | `werkzeug` query parsing | `urllib.parse.parse_qs` / `urlparse` | Splitting a path from its query string and pulling `q` out is two stdlib calls. |
 
@@ -58,6 +62,31 @@ process would then lose everything rather than everything since the last
 commit. Committing every 50 documents keeps the crash-resume property and gets
 most of the speed, taking 800 documents from 6.9s to 2.8s. The measurement is
 the point — the obvious optimisation was not the one that mattered.
+
+## Package Killer: the strongest claim, and an honest one
+
+If one substitution has to stand for the rest, it is **`click` at 195M weekly
+downloads, replaced by `argparse`**. Not partially — every job people install
+`click` for is done here by the standard library: four subcommands, generated
+`--help`, typed and validated options, and an exit status of 2 on a bad command
+line, which `argparse` produces without being asked. Add `typer` at 60M, which
+is a wrapper over `click`, and that is a quarter of a billion weekly installs
+of a thing already in the box.
+
+Two others of the same size: **`charset-normalizer` (289M/wk)**, replaced by a
+strict UTF-8 read with an `errors="ignore"` retry — we never needed to identify
+an encoding, only to avoid crashing on a file that is not clean UTF-8 — and
+**`pytest` (192M/wk)**, replaced by `unittest` plus `unittest.mock` across 70
+tests, including `mock.patch("builtins.open")` to prove the crawler opens no
+files.
+
+And the honest note: **`whoosh` is the package this project conceptually
+replaces, and it only sees 216K weekly downloads.** It is the closest thing on
+PyPI to what we built — a pure-Python search library — so it is the right
+comparison to draw, but it would be misleading to present it as killing
+something enormous. The large numbers above are real; this one is not, and
+pretending otherwise would be exactly the kind of claim the rules ask us not to
+make.
 
 ## Disclosure: one external binary, in one test, on one platform
 
