@@ -1,5 +1,5 @@
 Dependency proof — Zero-Dependency Local Search Engine (Track D)
-Generated: 2026-08-30 11:10 UTC
+Generated: 2026-08-30 12:59 UTC
 Python:    Python 3.14.7
 
 ==============================================================
@@ -12,12 +12,13 @@ $ wc -c requirements.txt
 2. Every module the project imports is in the standard library
 ==============================================================
 $ python3.14 tools/check_deps.py
-23 top-level modules imported:
+26 top-level modules imported:
   argparse
   ast
   concurrent
   contextlib
   dataclasses
+  hashlib
   html
   http
   io
@@ -26,9 +27,11 @@ $ python3.14 tools/check_deps.py
   os
   pathlib
   re
+  shutil
   socket
   sqlite3
   src
+  subprocess
   sys
   tempfile
   threading
@@ -43,12 +46,12 @@ PASS: every import resolves to the Python standard library.
 3. It runs with site-packages disabled (python -S)
 ==============================================================
 $ python3.14 -S -m src.cli --help    # abridged
-usage: python -m src.cli [-h] {index,update,search,serve} ...
+usage: python -m src.cli [-h] {index,update,search,stats,serve} ...
 
 A private, offline search engine for a folder.
 
 $ python3.14 -S -m unittest discover -s tests
 ----------------------------------------------------------------------
-Ran 37 tests in 1.209s
+Ran 66 tests in 1.255s
 
 OK

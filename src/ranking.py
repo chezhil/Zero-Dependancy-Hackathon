@@ -52,13 +52,15 @@ def _filter_clauses(
 
     if path:
         # Documents are stored by resolved absolute path, so a bare "src"
-        # cannot be a prefix of one. Match it as a path *segment* instead:
-        # "%/src%" finds /home/me/src/cli.py but not /home/me/mysrc/cli.py,
-        # because the leading slash has to be there literally.
+        # cannot be a prefix of one. Match it as whole path *segments*:
+        # "%/src/%" finds /home/me/src/cli.py and /home/me/a/src/b/x.py but
+        # neither /home/me/mysrc/x.py nor /home/me/srcfoo/cli.py. Both slashes
+        # are load-bearing — without the trailing one, "src" also matches every
+        # directory that merely starts with those letters.
         fragment = path.replace("\\", "/").strip("/")
         if fragment:
             clauses.append("casefold(d.path) LIKE ? ESCAPE '\\'")
-            params.append(f"%/{_like_escape(fragment.casefold())}%")
+            params.append(f"%/{_like_escape(fragment.casefold())}/%")
 
     return clauses, params
 

@@ -74,25 +74,23 @@ def best_snippet(
         end = _snap_end(text, min(len(text), MAX_WINDOW))
         return text[:end], []
 
-    # Densest cluster: centre a maximum-width window on each match and keep
-    # whichever covers the most.
-    best_start = 0
-    best_covered: list[tuple[int, int]] = []
-    for start, end in match_positions:
-        centre = (start + end) // 2
-        window_start = max(0, centre - MAX_WINDOW // 2)
-        window_end = min(len(text), window_start + MAX_WINDOW)
-        window_start = max(0, window_end - MAX_WINDOW)
-        covered = [
-            span for span in match_positions
-            if span[0] >= window_start and span[1] <= window_end
-        ]
-        if len(covered) > len(best_covered):
-            best_start, best_covered = window_start, covered
+    # Densest cluster, found with a sliding window over the sorted matches.
+    # Counting each candidate window by rescanning every match instead makes
+    # this quadratic: a common word in a large document can reach tens of
+    # thousands of matches, where the rescan costs seconds per result.
+    ordered = sorted(match_positions)
+    best_count, first, last = 0, 0, 1
+    trailing = 0
+    for leading, (span_start, _) in enumerate(ordered):
+        reach = span_start + MAX_WINDOW
+        trailing = max(trailing, leading)
+        while trailing < len(ordered) and ordered[trailing][1] <= reach:
+            trailing += 1
+        if trailing - leading > best_count:
+            best_count, first, last = trailing - leading, leading, trailing
 
-    if not best_covered:
-        # Every match is wider than the window; fall back to the first one.
-        best_covered = [match_positions[0]]
+    # A single match wider than the window covers nothing; show it anyway.
+    best_covered = ordered[first:last] or [ordered[0]]
 
     # Tighten to what the cluster actually spans, then grow back to the
     # minimum width so a lone short match still arrives with context.

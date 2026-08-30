@@ -85,6 +85,35 @@ class TestRanking(unittest.TestCase):
                 path, 1.0, "widget", [Token("widget", 0, 6)],
             ))
 
+    def test_path_filter_matches_whole_segments(self) -> None:
+        """"src" must not match "srcfoo" — both slashes are load-bearing.
+
+        A pattern of "%/src%" matches any segment merely *starting* with the
+        fragment, which quietly widens every path filter.
+        """
+        self._index_paths(
+            "/home/me/src/cli.py", "/home/me/srcfoo/cli.py",
+            "/home/me/mysrc/x.py", "/home/me/a/src/b/x.py",
+            "/home/me/tests/src/t.py",
+        )
+
+        self.assertEqual(
+            sorted(r.path for r in ranking.search("widget", path="src")),
+            ["/home/me/a/src/b/x.py", "/home/me/src/cli.py",
+             "/home/me/tests/src/t.py"],
+        )
+        self.assertEqual(
+            [r.path for r in ranking.search("widget", path="srcfoo")],
+            ["/home/me/srcfoo/cli.py"],
+        )
+        # A bare prefix of a real segment matches nothing.
+        self.assertEqual(ranking.search("widget", path="s"), [])
+        # Multiple segments are matched as a unit.
+        self.assertEqual(
+            [r.path for r in ranking.search("widget", path="tests/src")],
+            ["/home/me/tests/src/t.py"],
+        )
+
     def test_extension_filter_ignores_case(self) -> None:
         self._index_paths("/p/Report.TXT", "/p/report.txt", "/p/other.md")
 

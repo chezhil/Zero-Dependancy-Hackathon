@@ -1,6 +1,7 @@
 """Person 2 — unittest cases for excerpt selection."""
 
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -63,6 +64,28 @@ class TestSnippets(unittest.TestCase):
 
         # The window should cover the three-in-a-row group, not the loner.
         self.assertGreaterEqual(len(spans), 3)
+
+    def test_many_matches_stay_fast(self) -> None:
+        """A common word in a large document produces tens of thousands of
+        matches. Rescanning every match for each candidate window makes this
+        quadratic and costs seconds per result; the sliding window is linear.
+        """
+        text = "lorem ipsum dolor sit amet needle " * 8000
+        path = self.write("huge.txt", text)
+        positions = [
+            (index, index + 6)
+            for index in range(len(text))
+            if text.startswith("needle", index)
+        ]
+        self.assertGreater(len(positions), 5000)
+
+        started = time.perf_counter()
+        window, spans = best_snippet(path, positions)
+        elapsed = time.perf_counter() - started
+
+        self.assertLess(elapsed, 1.0, f"best_snippet took {elapsed:.2f}s")
+        self.assertLessEqual(len(window), MAX_WINDOW + 40)
+        self.assertTrue(all(window[start:end] == "needle" for start, end in spans))
 
     def test_no_matches_returns_the_head_of_the_file(self) -> None:
         path = self.write("head.txt", "first words of the document " * 10)
