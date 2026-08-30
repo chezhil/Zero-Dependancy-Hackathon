@@ -13,7 +13,10 @@ real substitutions do.
 | `python-magic` / `filetype` | A suffix + filename table in `crawler.py` | Those packages sniff magic bytes, which means opening every candidate file — exactly what this crawler must not do. See the note below. |
 | `pathspec` / `scandir` | `os.walk` with in-place `dirnames[:]` pruning | Assigning into `dirnames` stops the walk descending into `.git`, `node_modules`, and friends without a matching library. |
 | `pytest` | `unittest` + `unittest.mock` | Fixtures become `setUp` plus `addCleanup`; `mock.patch` covers the one test that proves the crawler never opens a file. |
-| _(Person 2)_ | | |
+| `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, and incremental delta sync are completely hand-rolled. |
+| `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
+| `numpy` / `scikit-learn` | `math` | Used `math.log` to implement log-smoothed TF-IDF scoring manually. |
+| `pydantic` | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
 | _(Person 3)_ | | |
 
 ## Storage: why `sqlite3` is not the trick

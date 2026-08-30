@@ -7,7 +7,6 @@ re-decides the window.
 STUB: signature is frozen by the Section 1 contract sync.
 """
 
-
 def best_snippet(
     path: str, match_positions: list[tuple[int, int]]
 ) -> tuple[str, list[tuple[int, int]]]:
@@ -16,4 +15,51 @@ def best_snippet(
     Only postings are cached in the database, not raw text, so this reads the
     file again. Returns ``(window_text, spans_relative_to_window)``.
     """
-    raise NotImplementedError
+    try:
+        with open(path, 'r', encoding='utf-8', errors='ignore') as f:
+            text = f.read()
+    except FileNotFoundError:
+        return "", []
+        
+    if not match_positions:
+        window_text = text[:120]
+        return window_text, []
+        
+    WINDOW_SIZE = 120
+    best_window_start = 0
+    max_matches = -1
+    
+    for match in match_positions:
+        # Center the window around this match
+        match_center = (match[0] + match[1]) // 2
+        window_start = max(0, match_center - WINDOW_SIZE // 2)
+        window_end = min(len(text), window_start + WINDOW_SIZE)
+        
+        # Adjust start if we hit the end of the file
+        if window_end - window_start < WINDOW_SIZE:
+            window_start = max(0, window_end - WINDOW_SIZE)
+            
+        # Count matches in this window
+        matches_in_window = 0
+        for m in match_positions:
+            if m[0] >= window_start and m[1] <= window_end:
+                matches_in_window += 1
+                
+        if matches_in_window > max_matches:
+            max_matches = matches_in_window
+            best_window_start = window_start
+            
+    window_end = min(len(text), best_window_start + WINDOW_SIZE)
+    window_text = text[best_window_start:window_end]
+    
+    # Translate spans to be relative to the window
+    relative_spans = []
+    for m in match_positions:
+        # Ensure we only include spans that are at least partially in the window
+        # To be safe, we only highlight if the start is inside the window
+        if m[0] >= best_window_start and m[0] < window_end:
+            rel_start = m[0] - best_window_start
+            rel_end = min(m[1] - best_window_start, WINDOW_SIZE)
+            relative_spans.append((rel_start, rel_end))
+            
+    return window_text, relative_spans

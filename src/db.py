@@ -43,4 +43,7 @@ def connect(db_path: str) -> sqlite3.Connection:
     The web layer opens a fresh connection per request thread, so this has to
     be safe to call repeatedly.
     """
-    raise NotImplementedError
+    conn = sqlite3.connect(db_path)
+    conn.execute("PRAGMA foreign_keys = ON;")
+    conn.executescript(SCHEMA)
+    return conn
