@@ -27,10 +27,11 @@ class TestApi(unittest.TestCase):
     def get_url(self, path):
         return f"http://127.0.0.1:{self.port}{path}"
 
+    # ── basic search ───────────────────────────────────────────────────
+
     def test_search_returns_json_with_marked_snippets(self) -> None:
         url = self.get_url("/api/search?q=foo")
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req) as response:
+        with urllib.request.urlopen(url) as response:
             self.assertEqual(response.status, 200)
             data = json.loads(response.read().decode('utf-8'))
             self.assertIsInstance(data, list)
@@ -71,6 +72,54 @@ class TestApi(unittest.TestCase):
             t.join()
 
         self.assertEqual(success_count, 10, "All 10 concurrent requests should succeed")
+
+    # ── search filters ─────────────────────────────────────────────────
+
+    def test_filter_by_ext(self) -> None:
+        """--ext .py should return only .py paths."""
+        url = self.get_url("/api/search?q=foo&ext=.py")
+        with urllib.request.urlopen(url) as response:
+            self.assertEqual(response.status, 200)
+            data = json.loads(response.read().decode('utf-8'))
+            self.assertIsInstance(data, list)
+            for item in data:
+                self.assertTrue(item["path"].endswith(".py"),
+                                f"Expected .py path, got {item['path']}")
+
+    def test_filter_by_ext_without_dot(self) -> None:
+        """ext=py (no dot) should behave the same as ext=.py."""
+        url = self.get_url("/api/search?q=foo&ext=py")
+        with urllib.request.urlopen(url) as response:
+            data = json.loads(response.read().decode('utf-8'))
+            for item in data:
+                self.assertTrue(item["path"].endswith(".py"))
+
+    def test_filter_by_path(self) -> None:
+        """--path src/ should return only paths under src/."""
+        url = self.get_url("/api/search?q=foo&path=src/")
+        with urllib.request.urlopen(url) as response:
+            self.assertEqual(response.status, 200)
+            data = json.loads(response.read().decode('utf-8'))
+            self.assertIsInstance(data, list)
+            for item in data:
+                self.assertTrue(item["path"].startswith("src/"),
+                                f"Expected src/ prefix, got {item['path']}")
+
+    def test_filter_by_ext_and_path_combined(self) -> None:
+        """Both filters together should narrow results."""
+        url = self.get_url("/api/search?q=foo&ext=.md&path=src/")
+        with urllib.request.urlopen(url) as response:
+            data = json.loads(response.read().decode('utf-8'))
+            # There are no .md files under src/ in the fake data
+            self.assertEqual(len(data), 0)
+
+    def test_filter_no_match_returns_empty_list(self) -> None:
+        """An extension with no hits should return an empty list, not a 404."""
+        url = self.get_url("/api/search?q=foo&ext=.xyz")
+        with urllib.request.urlopen(url) as response:
+            self.assertEqual(response.status, 200)
+            data = json.loads(response.read().decode('utf-8'))
+            self.assertEqual(data, [])
 
 
 if __name__ == "__main__":
