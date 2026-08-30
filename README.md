@@ -23,6 +23,10 @@ make test     # unittest discover
 | `python -m src.cli index <dir>` | Build the index from scratch |
 | `python -m src.cli update <dir>` | Re-sync; unchanged files are skipped without being read |
 | `python -m src.cli search <query>` | Ranked hits with highlighted snippets |
+| `python -m src.cli search '"exact phrase"'` | Terms must appear adjacent and in order |
+| `python -m src.cli search <query> --ext .py --path src` | Restrict to an extension and/or a directory segment |
+| `python -m src.cli search <query> --json` | Machine-readable output for piping |
+| `python -m src.cli stats` | What the index holds: documents, terms, postings, size |
 | `python -m src.cli serve --port 8000` | Web dashboard |
 
 Exit codes: `0` success, `1` no results / not found, `2` bad arguments.
@@ -46,9 +50,18 @@ German `ß`, which folds to `ss` and matches either spelling.
 
 **Ranking is naive.** Log-smoothed TF-IDF with no length normalisation, so a
 long document can outrank a short, more relevant one purely by repetition.
-There is no stemming (`run` will not match `running`), no phrase search, no
-boolean operators, no prefix or fuzzy matching. `whoosh`, which we would
-otherwise have imported, has all of these.
+There is no stemming (`run` will not match `running`), no boolean operators,
+and no prefix or fuzzy matching. `whoosh`, which we would otherwise have
+imported, has all of these.
+
+**Phrase search cannot span a stop word.** Quoting a query requires the terms
+to appear adjacent and in order, which works by checking that each term starts
+within three characters of where the previous one ended. Stop words are
+stripped from documents and queries alike, so they are simply not there to
+match: `"delta sync"` works, `"state of the art"` finds nothing. The three-
+character tolerance also means a phrase separated by a long run of punctuation
+will not match. We chose a rule that is easy to predict over one that is
+usually right.
 
 **Snippets can go stale.** Only postings are stored, not document text, so
 `best_snippet` re-reads the file at search time. If the file changed since it

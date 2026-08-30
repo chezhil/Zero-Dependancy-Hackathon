@@ -6,6 +6,7 @@ parameterized; no string interpolation into SQL, ever.
 The schema below is frozen by the Section 1 contract sync.
 """
 
+import os
 import sqlite3
 
 #: Where the index lives, relative to the directory the CLI is invoked from.
@@ -69,3 +70,44 @@ def reset(db_path: str | None = None) -> None:
             conn.execute("DELETE FROM terms")
     finally:
         conn.close()
+
+
+def stats(db_path: str | None = None) -> dict[str, object]:
+    """Summarise what the index actually holds.
+
+    Exists so the storage layer is inspectable rather than an opaque file:
+    ``cli stats`` prints this. Counts come from the tables themselves, and the
+    size from the database file on disk.
+    """
+    target = db_path or DB_PATH
+    conn = connect(target)
+    try:
+        cursor = conn.cursor()
+        documents = cursor.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        terms = cursor.execute("SELECT COUNT(*) FROM terms").fetchone()[0]
+        postings = cursor.execute("SELECT COUNT(*) FROM postings").fetchone()[0]
+        tokens = cursor.execute(
+            "SELECT COALESCE(SUM(token_count), 0) FROM documents"
+        ).fetchone()[0]
+        largest = cursor.execute(
+            "SELECT path, token_count FROM documents "
+            "ORDER BY token_count DESC, path ASC LIMIT 5"
+        ).fetchall()
+        common = cursor.execute(
+            "SELECT t.term, COUNT(p.doc_id) AS document_count "
+            "FROM terms t JOIN postings p ON p.term_id = t.id "
+            "GROUP BY t.id ORDER BY document_count DESC, t.term ASC LIMIT 5"
+        ).fetchall()
+    finally:
+        conn.close()
+
+    return {
+        "db_path": target,
+        "db_bytes": os.path.getsize(target) if os.path.exists(target) else 0,
+        "documents": documents,
+        "terms": terms,
+        "postings": postings,
+        "tokens": tokens,
+        "largest": [(row[0], row[1]) for row in largest],
+        "most_common_terms": [(row[0], row[1]) for row in common],
+    }

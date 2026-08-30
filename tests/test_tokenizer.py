@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -10,7 +11,7 @@ from unittest import mock
 
 from src import cli, crawler
 from src.tokenizer import STOP_WORDS, tokenize, tokenize_text
-from src.types import SyncPlan
+from src.types import SearchResult, SyncPlan
 
 
 class TokenizerTestCase(unittest.TestCase):
@@ -197,11 +198,64 @@ class TestCli(TokenizerTestCase):
 
         self.assertEqual(caught.exception.code, 2)
 
+    def test_json_output_is_machine_readable(self) -> None:
+        results = [SearchResult(path="/x/a.txt", score=2.5, match_positions=[(0, 4)])]
+        captured = io.StringIO()
+
+        with mock.patch.object(cli, "rank_search", return_value=results), \
+                mock.patch.object(
+                    cli, "best_snippet", return_value=("test window", [(0, 4)])
+                ), contextlib.redirect_stdout(captured):
+            exit_code = cli._run_search("test", ext=None, path=None, as_json=True)
+
+        payload = json.loads(captured.getvalue())
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(payload[0]["path"], "/x/a.txt")
+        self.assertEqual(payload[0]["snippet"], "test window")
+        self.assertEqual(payload[0]["spans"], [[0, 4]])
+
+    def test_json_output_stays_valid_when_there_are_no_results(self) -> None:
+        captured = io.StringIO()
+        with mock.patch.object(cli, "rank_search", return_value=[]), \
+                contextlib.redirect_stdout(captured):
+            exit_code = cli._run_search("nope", ext=None, path=None, as_json=True)
+
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(json.loads(captured.getvalue()), [])
+
+    def test_stats_reports_an_empty_index_without_crashing(self) -> None:
+        with mock.patch.object(
+            cli.db, "stats",
+            return_value={"db_path": "index.db", "db_bytes": 0, "documents": 0,
+                          "terms": 0, "postings": 0, "tokens": 0,
+                          "largest": [], "most_common_terms": []},
+        ), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli._run_stats(), 1)
+
+    def test_stats_prints_the_index_summary(self) -> None:
+        captured = io.StringIO()
+        with mock.patch.object(
+            cli.db, "stats",
+            return_value={"db_path": "index.db", "db_bytes": 4096, "documents": 3,
+                          "terms": 40, "postings": 90, "tokens": 120,
+                          "largest": [("/x/big.txt", 80)],
+                          "most_common_terms": [("alpha", 3)]},
+        ), contextlib.redirect_stdout(captured):
+            self.assertEqual(cli._run_stats(), 0)
+
+        output = captured.getvalue()
+        self.assertIn("documents  3", output)
+        self.assertIn("40 unique", output)
+        self.assertIn("/x/big.txt", output)
+        self.assertIn("alpha", output)
+
     def test_exit_codes(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli._run_sync(self.root / "nope", rebuild=False), 2)
             with mock.patch.object(cli, "rank_search", return_value=[]):
-                self.assertEqual(cli._run_search("nothing"), 1)
+                self.assertEqual(
+                    cli._run_search("nothing", ext=None, path=None, as_json=False), 1
+                )
 
 
 if __name__ == "__main__":

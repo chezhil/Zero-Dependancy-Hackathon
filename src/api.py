@@ -6,7 +6,6 @@ Kept free of the socket so it can be unit-tested without binding a port:
 
 import html
 import json
-import os
 from urllib.parse import parse_qs
 
 from . import ranking, snippets
@@ -36,24 +35,6 @@ def _mark(window: str, spans: list[tuple[int, int]]) -> str:
     return "".join(pieces)
 
 
-def _matches_filters(
-    result_path: str, *, ext: str | None, path_prefix: str | None
-) -> bool:
-    """Return True if *result_path* passes the optional extension / path filters."""
-    if ext is not None:
-        # Normalise: accept both ".py" and "py"
-        wanted = ext if ext.startswith(".") else f".{ext}"
-        if not result_path.endswith(wanted):
-            return False
-    if path_prefix is not None:
-        # Normalise slashes so "src/" and "src" both work
-        prefix = path_prefix.rstrip("/").rstrip("\\")
-        normalised = result_path.replace("\\", "/")
-        if not normalised.startswith(prefix + "/") and not normalised.startswith(prefix):
-            return False
-    return True
-
-
 def handle_search(query_string: str) -> tuple[int, bytes]:
     """Answer ``GET /api/search?q=...`` as ``(status_code, json_body)``."""
     params = parse_qs(query_string)
@@ -62,15 +43,15 @@ def handle_search(query_string: str) -> tuple[int, bytes]:
         error = json.dumps({"error": "Missing or empty q parameter"})
         return 400, error.encode("utf-8")
 
-    # Optional filters -------------------------------------------------------
-    ext = params.get("ext", [None])[0]          # e.g. ".py" or "py"
-    path_prefix = params.get("path", [None])[0] # e.g. "src/"
-
-    results = ranking.search(query, limit=SEARCH_LIMIT)
-
-    # Apply search filters — one extra WHERE-style clause each ---------------
-    if ext is not None or path_prefix is not None:
-        results = [r for r in results if _matches_filters(r.path, ext=ext, path_prefix=path_prefix)]
+    # Filters go to the ranker, which applies them in SQL before the limit.
+    # Narrowing the returned page instead would silently drop matches that
+    # the limit had already cut.
+    results = ranking.search(
+        query,
+        limit=SEARCH_LIMIT,
+        ext=params.get("ext", [None])[0],
+        path=params.get("path", [None])[0],
+    )
 
     payload = []
     for result in results:

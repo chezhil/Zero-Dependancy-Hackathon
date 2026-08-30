@@ -12,76 +12,195 @@ diverge the moment either stop-word list was edited.
 
 import json
 import math
+
 from . import db
 from .tokenizer import tokenize_text
 from .types import SearchResult
 
-def search(query: str, limit: int = 20) -> list[SearchResult]:
+#: Characters allowed between two terms for them to count as adjacent in a
+#: phrase. One covers a space or a hyphen; three absorbs punctuation such as
+#: ``", "``. Anything wider is a different sentence, not a phrase.
+PHRASE_MAX_GAP = 3
+
+
+def _like_escape(value: str) -> str:
+    """Neutralise LIKE wildcards so a filter of ``%`` cannot match everything."""
+    for character in ("\\", "%", "_"):
+        value = value.replace(character, "\\" + character)
+    return value
+
+
+def _filter_clauses(
+    ext: str | None, path: str | None
+) -> tuple[list[str], list[str]]:
+    """Build SQL predicates for the optional extension and path filters.
+
+    These go into the postings query itself rather than filtering the ranked
+    list afterwards. Filtering after the fact would silently drop matches: the
+    limit would already have truncated the results before the filter ran.
+    """
+    clauses: list[str] = []
+    params: list[str] = []
+
+    if ext:
+        suffix = ext if ext.startswith(".") else f".{ext}"
+        clauses.append("d.path LIKE ? ESCAPE '\\'")
+        params.append(f"%{_like_escape(suffix)}")
+
+    if path:
+        # Documents are stored by resolved absolute path, so a bare "src"
+        # cannot be a prefix of one. Match it as a path *segment* instead:
+        # "%/src%" finds /home/me/src/cli.py but not /home/me/mysrc/cli.py,
+        # because the leading slash has to be there literally.
+        fragment = path.replace("\\", "/").strip("/")
+        if fragment:
+            clauses.append("d.path LIKE ? ESCAPE '\\'")
+            params.append(f"%/{_like_escape(fragment)}%")
+
+    return clauses, params
+
+
+def _phrase_spans(
+    positions_by_term: dict[str, list[tuple[int, int]]], terms: list[str]
+) -> list[tuple[int, int]]:
+    """Return the spans of every run where *terms* appear adjacent, in order.
+
+    Only character offsets are stored, not token indices, so adjacency is
+    "the next term starts within ``PHRASE_MAX_GAP`` characters of where the
+    previous one ended". Stop words are stripped from documents and queries
+    alike, so a phrase containing one — ``"state of the art"`` — will not
+    match; that limitation is in the README.
+    """
+    if not terms:
+        return []
+
+    head, *tail = terms
+    found: list[tuple[int, int]] = []
+
+    for start, end in sorted(positions_by_term.get(head, [])):
+        run = [(start, end)]
+        reach = end
+        for term in tail:
+            following = next(
+                (
+                    span
+                    for span in sorted(positions_by_term.get(term, []))
+                    if reach < span[0] <= reach + PHRASE_MAX_GAP
+                ),
+                None,
+            )
+            if following is None:
+                run = []
+                break
+            run.append(following)
+            reach = following[1]
+        found.extend(run)
+
+    return found
+
+
+def search(
+    query: str,
+    limit: int = 20,
+    *,
+    ext: str | None = None,
+    path: str | None = None,
+) -> list[SearchResult]:
     """Rank indexed documents against *query*, best first.
 
-    The query is tokenized with ``tokenizer.tokenize``'s rules rather than a
-    second copy of them.
+    Wrapping the query in double quotes — ``'"delta sync"'`` — requires the
+    terms to appear adjacent and in order rather than merely both present.
+
+    ``ext`` restricts results to a file extension (``".py"`` or ``"py"``) and
+    ``path`` to a directory segment (``"src"``, ``"src/tests"``). Both are
+    applied in SQL, before ``limit``.
     """
-    query_tokens = tokenize_text(query)
-    query_terms = list(set(t.term for t in query_tokens))
-    
-    if not query_terms:
+    stripped = query.strip()
+    phrase = len(stripped) >= 2 and stripped[0] == '"' and stripped[-1] == '"'
+    if phrase:
+        stripped = stripped[1:-1]
+
+    query_tokens = tokenize_text(stripped)
+    # Ordered and de-duplicated: phrase matching needs the sequence, and the
+    # IN clause needs each term only once.
+    ordered_terms: list[str] = []
+    for token in query_tokens:
+        if token.term not in ordered_terms:
+            ordered_terms.append(token.term)
+    phrase_terms = [token.term for token in query_tokens]
+
+    if not ordered_terms:
         return []
-        
+
     conn = db.connect(db.DB_PATH)
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT COUNT(*) FROM documents")
-        total_docs = cursor.fetchone()[0]
-        
+        total_docs = cursor.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         if total_docs == 0:
             return []
-            
-        placeholders = ",".join("?" for _ in query_terms)
-        cursor.execute(f"SELECT id, term FROM terms WHERE term IN ({placeholders})", query_terms)
+
+        term_placeholders = ",".join("?" for _ in ordered_terms)
+        cursor.execute(
+            f"SELECT id, term FROM terms WHERE term IN ({term_placeholders})",
+            ordered_terms,
+        )
         term_to_id = {row[1]: row[0] for row in cursor.fetchall()}
-        
         if not term_to_id:
             return []
-            
+        if phrase and len(term_to_id) < len(set(phrase_terms)):
+            # A phrase needs every one of its terms; one missing ends it here.
+            return []
+
+        id_to_term = {term_id: term for term, term_id in term_to_id.items()}
         term_ids = list(term_to_id.values())
         id_placeholders = ",".join("?" for _ in term_ids)
-        
-        # Get DF for query terms
-        cursor.execute(f"SELECT term_id, COUNT(doc_id) FROM postings WHERE term_id IN ({id_placeholders}) GROUP BY term_id", term_ids)
-        df = {row[0]: row[1] for row in cursor.fetchall()}
-        
-        # Get TF and positions for matching documents
-        cursor.execute(f"""
+
+        cursor.execute(
+            f"SELECT term_id, COUNT(doc_id) FROM postings "
+            f"WHERE term_id IN ({id_placeholders}) GROUP BY term_id",
+            term_ids,
+        )
+        document_frequency = {row[0]: row[1] for row in cursor.fetchall()}
+
+        filters, filter_params = _filter_clauses(ext, path)
+        where = " AND ".join([f"p.term_id IN ({id_placeholders})", *filters])
+        cursor.execute(
+            f"""
             SELECT p.doc_id, p.term_id, p.term_frequency, p.positions_json, d.path
             FROM postings p
             JOIN documents d ON p.doc_id = d.id
-            WHERE p.term_id IN ({id_placeholders})
-        """, term_ids)
-        
-        doc_scores = {}
-        doc_positions = {}
-        
-        for row in cursor.fetchall():
-            doc_id, term_id, tf, positions_json, path = row
-            positions = json.loads(positions_json)
-            positions = [tuple(p) for p in positions]
-            
-            if path not in doc_scores:
-                doc_scores[path] = 0.0
-                doc_positions[path] = []
-                
-            term_df = df.get(term_id, 0)
-            if term_df > 0:
-                idf = math.log(1.0 + total_docs / term_df)
-                tf_weight = 1.0 + math.log(tf)
-                doc_scores[path] += tf_weight * idf
-                
-            doc_positions[path].extend(positions)
-            
-        results = [SearchResult(path=p, score=s, match_positions=doc_positions[p]) for p, s in doc_scores.items()]
-        results.sort(key=lambda x: x.score, reverse=True)
+            WHERE {where}
+            """,
+            [*term_ids, *filter_params],
+        )
+
+        scores: dict[str, float] = {}
+        positions: dict[str, dict[str, list[tuple[int, int]]]] = {}
+
+        for doc_id, term_id, frequency, positions_json, doc_path in cursor.fetchall():
+            spans = [tuple(pair) for pair in json.loads(positions_json)]
+            scores.setdefault(doc_path, 0.0)
+            positions.setdefault(doc_path, {})[id_to_term[term_id]] = spans
+
+            frequency_in_corpus = document_frequency.get(term_id, 0)
+            if frequency_in_corpus > 0:
+                idf = math.log(1.0 + total_docs / frequency_in_corpus)
+                scores[doc_path] += (1.0 + math.log(frequency)) * idf
+
+        results: list[SearchResult] = []
+        for doc_path, score in scores.items():
+            by_term = positions[doc_path]
+            if phrase:
+                spans = _phrase_spans(by_term, phrase_terms)
+                if not spans:
+                    continue
+            else:
+                spans = [span for term_spans in by_term.values() for span in term_spans]
+            results.append(
+                SearchResult(path=doc_path, score=score, match_positions=spans)
+            )
+
+        results.sort(key=lambda result: (-result.score, result.path))
         return results[:limit]
-        
     finally:
         conn.close()

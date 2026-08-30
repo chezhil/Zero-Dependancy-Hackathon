@@ -13,6 +13,7 @@ import threading
 import time
 import unittest
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -48,10 +49,6 @@ class TestApi(unittest.TestCase):
         (root / "src" / "util.py").write_text(
             "A quantum utility with helper functions.", encoding="utf-8"
         )
-        (root / "docs" / "guide.md").mkdir(parents=True, exist_ok=True)
-        # guide.md is a directory now, fix that
-        import shutil
-        shutil.rmtree(root / "docs" / "guide.md")
         (root / "docs").mkdir(exist_ok=True)
         (root / "docs" / "guide.md").write_text(
             "A quantum guide for the search engine.", encoding="utf-8"
@@ -175,53 +172,78 @@ class TestApi(unittest.TestCase):
 
     # ── search filters ─────────────────────────────────────────────────
 
-    def test_filter_by_ext(self) -> None:
-        """--ext .py should return only .py paths."""
-        status, body = self.get("/api/search?q=quantum&ext=.py")
-        data = json.loads(body)
-
+    def names(self, query_string: str) -> list[str]:
+        """Result basenames, sorted — the shape these assertions compare."""
+        status, body = self.get(query_string)
         self.assertEqual(status, 200)
-        self.assertIsInstance(data, list)
-        for item in data:
-            self.assertTrue(item["path"].endswith(".py"),
-                            f"Expected .py path, got {item['path']}")
+        return sorted(Path(hit["path"]).name for hit in json.loads(body))
 
-    def test_filter_by_ext_without_dot(self) -> None:
-        """ext=py (no dot) should behave the same as ext=.py."""
-        status, body = self.get("/api/search?q=quantum&ext=py")
-        data = json.loads(body)
+    def test_filter_by_ext_names_the_expected_files(self) -> None:
+        self.assertEqual(self.names("/api/search?q=quantum&ext=.py"),
+                         ["module.py", "util.py"])
 
-        self.assertEqual(status, 200)
-        for item in data:
-            self.assertTrue(item["path"].endswith(".py"))
+    def test_filter_by_ext_without_a_dot_is_the_same(self) -> None:
+        self.assertEqual(self.names("/api/search?q=quantum&ext=py"),
+                         self.names("/api/search?q=quantum&ext=.py"))
 
-    def test_filter_by_path(self) -> None:
-        """--path filtering should return only paths under the given prefix."""
-        status, body = self.get("/api/search?q=quantum&path=src")
-        data = json.loads(body)
+    def test_filter_by_path_uses_a_relative_segment(self) -> None:
+        """Documents are stored by absolute path; "src" must still work.
 
-        self.assertEqual(status, 200)
-        self.assertIsInstance(data, list)
-        for item in data:
-            self.assertTrue("src" in item["path"],
-                            f"Expected path containing 'src', got {item['path']}")
+        The previous implementation compared with str.startswith against the
+        absolute path, so this returned nothing at all — and the test that
+        covered it looped over an empty list, asserting nothing.
+        """
+        self.assertEqual(self.names("/api/search?q=quantum&path=src"),
+                         ["module.py", "util.py"])
+        self.assertEqual(self.names("/api/search?q=quantum&path=docs"),
+                         ["guide.md"])
 
-    def test_filter_by_ext_and_path_combined(self) -> None:
-        """Both filters together should narrow results."""
-        status, body = self.get("/api/search?q=quantum&ext=.md&path=src")
-        data = json.loads(body)
+    def test_path_filter_respects_segment_boundaries(self) -> None:
+        # "rc" is a substring of "src" but not a path segment of it.
+        self.assertEqual(self.names("/api/search?q=quantum&path=rc"), [])
 
-        # There are no .md files under src/ in the corpus
-        self.assertEqual(status, 200)
-        self.assertEqual(len(data), 0)
+    def test_like_wildcards_in_a_filter_match_nothing(self) -> None:
+        """An unescaped % would turn the filter into "match everything"."""
+        self.assertEqual(self.names("/api/search?q=quantum&path=%"), [])
+        self.assertEqual(self.names("/api/search?q=quantum&ext=%"), [])
 
-    def test_filter_no_match_returns_empty_list(self) -> None:
-        """An extension with no hits should return an empty list, not a 404."""
+    def test_filters_combine(self) -> None:
+        self.assertEqual(self.names("/api/search?q=quantum&ext=.py&path=src"),
+                         ["module.py", "util.py"])
+        self.assertEqual(self.names("/api/search?q=quantum&ext=.md&path=src"), [])
+
+    def test_filter_applies_before_the_limit(self) -> None:
+        """The filter must narrow the search, not the returned page.
+
+        Filtering the ranked list afterwards drops matches the limit had
+        already cut, which is a silent wrong answer rather than an error.
+        """
+        everything = self.names("/api/search?q=quantum")
+        filtered = self.names("/api/search?q=quantum&ext=.py")
+
+        self.assertEqual(filtered, ["module.py", "util.py"])
+        for name in filtered:
+            self.assertIn(name, everything)
+
+    def test_no_matching_extension_returns_an_empty_list(self) -> None:
         status, body = self.get("/api/search?q=quantum&ext=.xyz")
 
         self.assertEqual(status, 200)
-        data = json.loads(body)
-        self.assertEqual(data, [])
+        self.assertEqual(json.loads(body), [])
+
+    # ── phrase search ──────────────────────────────────────────────────
+
+    def test_quoted_query_requires_adjacency(self) -> None:
+        loose = self.names("/api/search?q=" + urllib.parse.quote("quantum module"))
+        strict = self.names("/api/search?q=" + urllib.parse.quote('"quantum module"'))
+
+        self.assertIn("util.py", loose)      # has both words, not adjacent
+        self.assertEqual(strict, ["module.py"])
+
+    def test_phrase_order_matters(self) -> None:
+        self.assertEqual(
+            self.names("/api/search?q=" + urllib.parse.quote('"module quantum"')), []
+        )
 
 
 if __name__ == "__main__":

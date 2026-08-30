@@ -6,6 +6,7 @@ output stays pipeable.
 """
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -106,18 +107,64 @@ def _run_sync(directory: Path, *, rebuild: bool) -> int:
     return EXIT_OK
 
 
-def _run_search(query: str) -> int:
+def _run_search(
+    query: str,
+    *,
+    ext: str | None,
+    path: str | None,
+    as_json: bool,
+) -> int:
     """Print ranked hits with their best snippet, matches highlighted."""
-    results = rank_search(query)
+    results = rank_search(query, ext=ext, path=path)
     if not results:
-        print(f"no results for {query!r}", file=sys.stderr)
+        if not as_json:
+            print(f"no results for {query!r}", file=sys.stderr)
+        else:
+            print("[]")
         return EXIT_NO_RESULTS
+
+    if as_json:
+        payload = []
+        for result in results:
+            window, spans = best_snippet(result.path, result.match_positions)
+            payload.append({
+                "path": result.path,
+                "score": result.score,
+                "snippet": window,
+                "spans": [list(span) for span in merge_spans(spans)],
+            })
+        print(json.dumps(payload, indent=2))
+        return EXIT_OK
 
     color = _use_color()
     for result in results:
         window, spans = best_snippet(result.path, result.match_positions)
         print(f"{result.score:7.4f}  {result.path}")
         print(f"          {_highlight(window, spans, color)}")
+    return EXIT_OK
+
+
+def _run_stats() -> int:
+    """Report what the index holds, so the storage layer is not a black box."""
+    summary = db.stats()
+    if not summary["documents"]:
+        print(f"no index at {summary['db_path']} — run `index <dir>` first",
+              file=sys.stderr)
+        return EXIT_NO_RESULTS
+
+    print(f"index      {summary['db_path']} ({summary['db_bytes'] / 1024:.0f} KB)")
+    print(f"documents  {summary['documents']:,}")
+    print(f"terms      {summary['terms']:,} unique")
+    print(f"postings   {summary['postings']:,} term-document pairs")
+    print(f"tokens     {summary['tokens']:,} indexed (stop words already dropped)")
+    if summary["largest"]:
+        print("\nlargest documents")
+        for doc_path, count in summary["largest"]:
+            print(f"  {count:>7,}  {doc_path}")
+    if summary["most_common_terms"]:
+        print("\nmost widespread terms")
+        for term, count in summary["most_common_terms"]:
+            print(f"  {count:>7,}  {term}")
     return EXIT_OK
 
 
@@ -173,7 +220,23 @@ def build_parser() -> argparse.ArgumentParser:
     search_command = subcommands.add_parser(
         "search", help="Ranked hits with highlighted snippets"
     )
-    search_command.add_argument("query", help="Terms to search for")
+    search_command.add_argument(
+        "query",
+        help='Terms to search for. Wrap in double quotes for an exact phrase: '
+             '\'"delta sync"\'',
+    )
+    search_command.add_argument(
+        "--ext", help="Only match files with this extension (e.g. .py)"
+    )
+    search_command.add_argument(
+        "--path", help="Only match files under this directory segment (e.g. src)"
+    )
+    search_command.add_argument(
+        "--json", action="store_true", dest="as_json",
+        help="Emit results as JSON instead of highlighted text",
+    )
+
+    subcommands.add_parser("stats", help="Report what the index contains")
 
     serve_command = subcommands.add_parser("serve", help="Web dashboard")
     serve_command.add_argument(
@@ -190,7 +253,11 @@ def main(argv: list[str] | None = None) -> int:
     if args.command in ("index", "update"):
         return _run_sync(args.directory, rebuild=args.command == "index")
     if args.command == "search":
-        return _run_search(args.query)
+        return _run_search(
+            args.query, ext=args.ext, path=args.path, as_json=args.as_json
+        )
+    if args.command == "stats":
+        return _run_stats()
     return _run_serve(args.port)
 
 

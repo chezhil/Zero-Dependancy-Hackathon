@@ -57,5 +57,55 @@ class TestRanking(unittest.TestCase):
         res = ranking.search("missing")
         self.assertEqual(res, [])
 
+    def test_quoted_query_requires_terms_to_be_adjacent(self) -> None:
+        """Only character offsets are stored, so adjacency is a gap check."""
+        adjacent = TokenizedDocument(
+            "adjacent.txt", 1.0, "the delta sync runs nightly",
+            [Token("delta", 4, 9), Token("sync", 10, 14), Token("runs", 15, 19),
+             Token("nightly", 20, 27)],
+        )
+        apart = TokenizedDocument(
+            "apart.txt", 1.0, "delta happens before the sync",
+            [Token("delta", 0, 5), Token("happens", 6, 13), Token("sync", 25, 29)],
+        )
+        for doc in (adjacent, apart):
+            sync.apply_added_or_modified(doc)
+
+        loose = {r.path for r in ranking.search("delta sync")}
+        strict = {r.path for r in ranking.search('"delta sync"')}
+        reversed_ = {r.path for r in ranking.search('"sync delta"')}
+
+        self.assertEqual(loose, {"adjacent.txt", "apart.txt"})
+        self.assertEqual(strict, {"adjacent.txt"})
+        self.assertEqual(reversed_, set())
+
+    def test_phrase_spans_cover_only_the_phrase(self) -> None:
+        doc = TokenizedDocument(
+            "p.txt", 1.0, "delta sync here and delta alone later",
+            [Token("delta", 0, 5), Token("sync", 6, 10), Token("here", 11, 15),
+             Token("delta", 20, 25), Token("alone", 26, 31)],
+        )
+        sync.apply_added_or_modified(doc)
+
+        result = ranking.search('"delta sync"')[0]
+
+        # The lone "delta" at offset 20 is not part of any phrase run.
+        self.assertEqual(sorted(result.match_positions), [(0, 5), (6, 10)])
+
+    def test_filters_are_applied_before_the_limit(self) -> None:
+        for index in range(6):
+            suffix = ".py" if index % 2 else ".md"
+            sync.apply_added_or_modified(TokenizedDocument(
+                f"/tmp/proj/doc{index}{suffix}", 1.0, "shared term",
+                [Token("shared", 0, 6), Token("term", 7, 11)],
+            ))
+
+        # limit=2 would truncate to two .md files before any filtering.
+        hits = ranking.search("shared", limit=2, ext=".py")
+
+        self.assertEqual(len(hits), 2)
+        self.assertTrue(all(hit.path.endswith(".py") for hit in hits))
+
+
 if __name__ == "__main__":
     unittest.main()

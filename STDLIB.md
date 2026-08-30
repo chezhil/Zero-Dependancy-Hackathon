@@ -14,7 +14,7 @@ real substitutions do.
 | `pathspec` / `scandir` | `os.walk` with in-place `dirnames[:]` pruning | Assigning into `dirnames` stops the walk descending into `.git`, `node_modules`, and friends without a matching library. |
 | `reprotest` / `diffoscope` | `hashlib.sha256` + `subprocess` in `tools/repro.py` | Verifying a deterministic build is two builds and a digest comparison; the reproducibility toolchain exists for artifacts far more complex than a single SQLite file. |
 | `pytest` | `unittest` + `unittest.mock` | Fixtures become `setUp` plus `addCleanup`; `mock.patch` covers the one test that proves the crawler never opens a file. |
-| `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, and incremental delta sync are completely hand-rolled. |
+| `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, phrase matching, and incremental delta sync are completely hand-rolled. |
 | `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
 | `numpy` / `scikit-learn` | `math` | Used `math.log` to implement log-smoothed TF-IDF scoring manually. |
 | `pydantic` | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
@@ -23,6 +23,16 @@ real substitutions do.
 | `requests` | `urllib.request` | The only HTTP client we need is in the test suite; `urlopen` plus `HTTPError` covers status codes and bodies. |
 | `bleach` / `markupsafe` | `html.escape` | Snippets are escaped per segment before our `<mark>` tags are added, so document text cannot break out of the markup. |
 | `werkzeug` query parsing | `urllib.parse.parse_qs` / `urlparse` | Splitting a path from its query string and pulling `q` out is two stdlib calls. |
+
+## Search: phrase matching came free
+
+Phrase search — requiring `"delta sync"` to appear adjacent rather than merely
+both present — needed no new storage. Every occurrence's character offsets were
+already in `postings.positions_json`, recorded so that snippets could highlight
+matches. Asking whether one term starts where another ended is a comparison
+over data we were already keeping. A decision made for highlighting turned out
+to carry a feature nobody had planned, which is the argument for storing
+positions rather than a bare term-document bitmap.
 
 ## Storage: why `sqlite3` is not the trick
 
