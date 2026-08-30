@@ -40,8 +40,26 @@ class TestApi(unittest.TestCase):
         (root / "markup.txt").write_text(
             "A quantum <script>alert(1)</script> injection attempt.", encoding="utf-8"
         )
-        for path in sorted(root.glob("*.txt")):
-            sync.apply_added_or_modified(tokenizer.tokenize(str(path)))
+        # Additional corpus files for filter tests
+        (root / "src").mkdir(exist_ok=True)
+        (root / "src" / "module.py").write_text(
+            "A quantum module with python code for indexing.", encoding="utf-8"
+        )
+        (root / "src" / "util.py").write_text(
+            "A quantum utility with helper functions.", encoding="utf-8"
+        )
+        (root / "docs" / "guide.md").mkdir(parents=True, exist_ok=True)
+        # guide.md is a directory now, fix that
+        import shutil
+        shutil.rmtree(root / "docs" / "guide.md")
+        (root / "docs").mkdir(exist_ok=True)
+        (root / "docs" / "guide.md").write_text(
+            "A quantum guide for the search engine.", encoding="utf-8"
+        )
+
+        for path in sorted(root.rglob("*")):
+            if path.is_file():
+                sync.apply_added_or_modified(tokenizer.tokenize(str(path)))
 
         cls.port = cls._free_port()
         threading.Thread(
@@ -79,6 +97,8 @@ class TestApi(unittest.TestCase):
                 return response.status, response.read()
         except urllib.error.HTTPError as error:
             return error.code, error.read()
+
+    # ── basic search ───────────────────────────────────────────────────
 
     def test_search_returns_json_with_marked_snippets(self) -> None:
         status, body = self.get("/api/search?q=quantum")
@@ -152,6 +172,56 @@ class TestApi(unittest.TestCase):
         self.assertEqual([status for status, _ in responses], [200] * 10)
         for _, body in responses:
             self.assertGreater(len(json.loads(body)), 0)
+
+    # ── search filters ─────────────────────────────────────────────────
+
+    def test_filter_by_ext(self) -> None:
+        """--ext .py should return only .py paths."""
+        status, body = self.get("/api/search?q=quantum&ext=.py")
+        data = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertIsInstance(data, list)
+        for item in data:
+            self.assertTrue(item["path"].endswith(".py"),
+                            f"Expected .py path, got {item['path']}")
+
+    def test_filter_by_ext_without_dot(self) -> None:
+        """ext=py (no dot) should behave the same as ext=.py."""
+        status, body = self.get("/api/search?q=quantum&ext=py")
+        data = json.loads(body)
+
+        self.assertEqual(status, 200)
+        for item in data:
+            self.assertTrue(item["path"].endswith(".py"))
+
+    def test_filter_by_path(self) -> None:
+        """--path filtering should return only paths under the given prefix."""
+        status, body = self.get("/api/search?q=quantum&path=src")
+        data = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertIsInstance(data, list)
+        for item in data:
+            self.assertTrue("src" in item["path"],
+                            f"Expected path containing 'src', got {item['path']}")
+
+    def test_filter_by_ext_and_path_combined(self) -> None:
+        """Both filters together should narrow results."""
+        status, body = self.get("/api/search?q=quantum&ext=.md&path=src")
+        data = json.loads(body)
+
+        # There are no .md files under src/ in the corpus
+        self.assertEqual(status, 200)
+        self.assertEqual(len(data), 0)
+
+    def test_filter_no_match_returns_empty_list(self) -> None:
+        """An extension with no hits should return an empty list, not a 404."""
+        status, body = self.get("/api/search?q=quantum&ext=.xyz")
+
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual(data, [])
 
 
 if __name__ == "__main__":

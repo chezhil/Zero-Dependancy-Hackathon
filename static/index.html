@@ -8,9 +8,6 @@
             font-family: sans-serif;
             margin: 2rem auto;
             max-width: 800px;
-            /* Declared explicitly: with no background the page inherits the
-               browser's dark-mode canvas while these colours stay light-mode,
-               which renders dark text on a dark ground. */
             background: #ffffff;
             color: #111111;
         }
@@ -21,7 +18,29 @@
             color: #111111;
             padding: 0.5rem;
             font-size: 1.2rem;
+            margin-bottom: 0.5rem;
+        }
+        .filters {
+            display: flex;
+            gap: 0.75rem;
             margin-bottom: 1rem;
+        }
+        .filters input {
+            padding: 0.4rem;
+            font-size: 0.95rem;
+            flex: 1;
+            background: #ffffff;
+            color: #111111;
+        }
+        .filters label {
+            font-size: 0.85rem;
+            color: #555;
+        }
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+            flex: 1;
         }
         .result-item {
             margin-bottom: 1rem;
@@ -48,11 +67,25 @@
 <body>
 
     <input type="text" id="search-input" placeholder="Search..." autocomplete="off">
+
+    <div class="filters">
+        <div class="filter-group">
+            <label for="ext-filter">Extension filter (e.g. .py)</label>
+            <input type="text" id="ext-filter" placeholder="--ext .py" autocomplete="off">
+        </div>
+        <div class="filter-group">
+            <label for="path-filter">Path filter (e.g. src/)</label>
+            <input type="text" id="path-filter" placeholder="--path src/" autocomplete="off">
+        </div>
+    </div>
+
     <div id="results"></div>
 
     <script>
-        const input = document.getElementById('search-input');
-        const resultsDiv = document.getElementById('results');
+        const searchInput = document.getElementById('search-input');
+        const extInput    = document.getElementById('ext-filter');
+        const pathInput   = document.getElementById('path-filter');
+        const resultsDiv  = document.getElementById('results');
         let debounceTimer;
 
         function showMessage(text, isError) {
@@ -62,32 +95,45 @@
             resultsDiv.replaceChildren(p);
         }
 
-        input.addEventListener('input', () => {
+        function onInputChange() {
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(() => {
-                performSearch(input.value);
+                performSearch(searchInput.value);
             }, 250);
-        });
+        }
+
+        searchInput.addEventListener('input', onInputChange);
+        extInput.addEventListener('input', onInputChange);
+        pathInput.addEventListener('input', onInputChange);
 
         async function performSearch(query) {
             if (!query.trim()) {
-                resultsDiv.innerHTML = '';
+                resultsDiv.replaceChildren();
                 return;
             }
+
+            let url = `/api/search?q=${encodeURIComponent(query)}`;
+
+            const ext = extInput.value.trim();
+            if (ext) url += `&ext=${encodeURIComponent(ext)}`;
+
+            const pathFilter = pathInput.value.trim();
+            if (pathFilter) url += `&path=${encodeURIComponent(pathFilter)}`;
+
             try {
-                const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+                const response = await fetch(url);
                 if (!response.ok) {
                     const error = await response.json();
                     showMessage(`Error: ${error.error}`, true);
                     return;
                 }
                 const data = await response.json();
-                
+
                 if (data.length === 0) {
                     showMessage('No results found.');
                     return;
                 }
-                
+
                 // Only snippet_html is trusted markup: the server escaped the
                 // document text and added the <mark> tags itself. Everything
                 // else — the file path above all — is arbitrary text from the
