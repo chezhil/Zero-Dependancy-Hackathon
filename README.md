@@ -32,12 +32,17 @@ Exit codes: `0` success, `1` no results / not found, `2` bad arguments.
 Measured, not guessed. These are the things we would want to know before
 installing this.
 
-**It only indexes ASCII words.** Terms are matched with
-`\b[A-Za-z0-9_]+\b`, so `café`, `naïve`, `東京`, and every non-Latin script
-produce no tokens at all and are unsearchable. This is the single biggest
-functional gap; it is a one-line change to the pattern, and we chose to
-document it rather than change a contract the whole team had agreed on
-mid-integration.
+**Word splitting is space-based, so CJK is effectively one token.** Terms come
+from `\w+`, which is Unicode-aware: accented Latin, Cyrillic, and Greek index
+and search normally. Scripts written without spaces do not — `東京は日本の首都です`
+becomes a single term, so you can find that exact run of characters and nothing
+shorter. Real CJK support needs character-bigram indexing, which we did not
+build.
+
+**Turkish dotted capital İ does not match a plain `i`.** `"İ".casefold()`
+leaves a combining dot, so a document containing `İstanbul` is not found by a
+query for `istanbul`. Every other case-folding we tested behaves, including
+German `ß`, which folds to `ss` and matches either spelling.
 
 **Ranking is naive.** Log-smoothed TF-IDF with no length normalisation, so a
 long document can outrank a short, more relevant one purely by repetition.

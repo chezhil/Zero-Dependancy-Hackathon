@@ -8,7 +8,7 @@ real substitutions do.
 |---|---|---|
 | `click` / `typer` | `argparse` | Subcommands, generated `--help`, and an exit status of 2 on a bad command line are all already in the stdlib parser. |
 | `colorama` / `rich` | Raw ANSI escapes + `sys.stdout.isatty()` | Terminal highlighting is two escape sequences; the package would exist only to write them for us. We gate on `isatty()` and `NO_COLOR` ourselves. |
-| `nltk` / `spacy` tokenizers | `re.finditer` | `finditer` hands back `.start()`/`.end()` per match, so token offsets fall out of the match objects instead of needing a second pass. |
+| `nltk` / `spacy` tokenizers | `re.finditer` with a Unicode `\w+` | `finditer` hands back `.start()`/`.end()` per match, so token offsets fall out of the match objects instead of needing a second pass, and `\w` is Unicode-aware for `str` patterns without a segmentation library. |
 | `chardet` / `charset-normalizer` | `open(..., encoding="utf-8")` with an `errors="ignore"` retry | We do not need to identify the encoding, only to avoid crashing on files that are not clean UTF-8. Detection would be a guess we then ignore. |
 | `python-magic` / `filetype` | A suffix + filename table in `crawler.py` | Those packages sniff magic bytes, which means opening every candidate file — exactly what this crawler must not do. See the note below. |
 | `pathspec` / `scandir` | `os.walk` with in-place `dirnames[:]` pruning | Assigning into `dirnames` stops the walk descending into `.git`, `node_modules`, and friends without a matching library. |
@@ -56,12 +56,12 @@ mistake, and it is the reason `FileMeta` exists as a separate type from
 
 ## Ingestion: offsets are taken against the text as read
 
-The obvious tokenizer lowercases the document and then matches
-`\b[a-z0-9_]+\b` over the result. `str.lower()` is not length-preserving for
-every code point — `"\u0130".lower()` is two characters — so a single such
-character near the top of a file would shift every offset after it, and
-`snippets.best_snippet` re-reads the *original* file to slice those offsets.
-We match `\b[A-Za-z0-9_]+\b` against the text as read and lowercase only the
-matched run, which is always ASCII and therefore always the same length.
-Behaviour is otherwise identical, Unicode word boundaries included.
+The obvious tokenizer case-folds the whole document and then matches over the
+result. Case folding is not length-preserving — `"\u0130".casefold()` is two
+characters — so one such character near the top of a file would shift every
+offset after it, and `snippets.best_snippet` re-reads the *original* file to
+slice those offsets. We match `\w+` against the text as read and fold only the
+matched run, so `Token.start`/`end` stay honest indices into `raw_text` however
+the term itself normalises. That decision is what let us widen the pattern from
+ASCII-only to Unicode later without touching a single stored offset.
 

@@ -95,6 +95,30 @@ class TestTokenizer(TokenizerTestCase):
 
         self.assertIn("mocha", terms)
 
+    def test_non_ascii_words_are_indexed(self) -> None:
+        """An ASCII-only pattern silently dropped every one of these."""
+        path = self.write("world.txt", "Le café était naïve. Привет мир. Grüße.")
+
+        terms = [token.term for token in tokenize(str(path)).tokens]
+
+        self.assertIn("café", terms)
+        self.assertIn("naïve", terms)
+        self.assertIn("привет", terms)
+        # casefold, not lower: German sharp s folds to "ss" so it matches
+        # a query typed either way.
+        self.assertIn("grüsse", terms)
+
+    def test_offsets_hold_when_case_folding_changes_length(self) -> None:
+        # "İ".casefold() is two characters. The span must still delimit the
+        # original word even though the term string is longer.
+        path = self.write("dotted2.txt", "İstanbul harbour")
+
+        doc = tokenize(str(path))
+        first = doc.tokens[0]
+
+        self.assertEqual(doc.raw_text[first.start : first.end], "İstanbul")
+        self.assertEqual(first.term, "İstanbul".casefold())
+
     def test_query_strings_go_through_the_same_rules(self) -> None:
         # ranking.search() has no file path, only a query string. Both sides
         # of the search must agree, so this is the same function.

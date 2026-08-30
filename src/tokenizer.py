@@ -20,16 +20,17 @@ STOP_WORDS = frozenset({
     "there", "they", "this", "to", "was", "were", "will", "with", "you",
 })
 
-#: The term pattern, matched against the text *as read* rather than against a
-#: lowercased copy. ``str.lower()`` is not length-preserving for every Unicode
-#: code point (U+0130 lowercases to two characters), and a single such
-#: character early in a file would shift every offset after it. Matching the
-#: original and lowercasing only the matched run — always ASCII, so always
-#: length-preserving — keeps ``Token.start``/``end`` valid indices into
-#: ``raw_text``, which is what ``snippets.best_snippet`` slices later.
-#: Behaviour is otherwise identical to ``\b[a-z0-9_]+\b`` over a lowercased
-#: string, including the Unicode-aware word boundaries.
-_TOKEN_RE = re.compile(r"\b[A-Za-z0-9_]+\b")
+#: The term pattern. ``\w`` is Unicode-aware for ``str`` patterns, so accented
+#: Latin, Cyrillic, and Greek words index like any other; an ASCII-only class
+#: silently dropped every one of them.
+#:
+#: Matched against the text *as read*, never against a lowercased copy. Case
+#: folding is not length-preserving — ``"\u0130".casefold()`` is two characters
+#: — so folding the document first would shift every offset after such a
+#: character and break the slices ``snippets.best_snippet`` takes later.
+#: Folding only the matched run keeps ``Token.start``/``end`` honest indices
+#: into ``raw_text`` however the term itself normalises.
+_TOKEN_RE = re.compile(r"\w+")
 
 
 def read_text(path: str) -> str:
@@ -49,7 +50,7 @@ def read_text(path: str) -> str:
 
 
 def tokenize_text(text: str) -> list[Token]:
-    """Apply the same lowercasing, matching, and stop-word rules to raw text.
+    """Apply the same case-folding, matching, and stop-word rules to raw text.
 
     ``tokenize`` is built on this. ``ranking.search`` calls it directly to
     tokenize a bare query string, which has no file path — query and document
@@ -59,7 +60,7 @@ def tokenize_text(text: str) -> list[Token]:
     """
     tokens: list[Token] = []
     for match in _TOKEN_RE.finditer(text):
-        term = match.group().lower()
+        term = match.group().casefold()
         if term in STOP_WORDS:
             continue
         tokens.append(Token(term=term, start=match.start(), end=match.end()))
@@ -67,7 +68,7 @@ def tokenize_text(text: str) -> list[Token]:
 
 
 def tokenize(path: str) -> TokenizedDocument:
-    """Read *path*, lowercase it, and extract tokens with char offsets.
+    """Read *path*, case-fold it, and extract tokens with char offsets.
 
     Tokens carry ``(start, end)`` offsets into ``raw_text`` and a hardcoded
     English stop-word list is stripped. ``ranking.search`` re-uses
