@@ -167,8 +167,13 @@ class TestCli(TokenizerTestCase):
         self.write("readable-a.txt", "alpha content")
         self.write("readable-b.txt", "beta content")
         locked = self.write("locked.txt", "secret")
-        os.chmod(locked, 0o000)
-        self.addCleanup(os.chmod, locked, 0o644)
+        if os.name == "nt":
+            import subprocess
+            subprocess.run(["icacls", str(locked), "/deny", "*S-1-1-0:(R)"], capture_output=True)
+            self.addCleanup(subprocess.run, ["icacls", str(locked), "/remove:d", "*S-1-1-0"], capture_output=True)
+        else:
+            os.chmod(locked, 0o000)
+            self.addCleanup(os.chmod, locked, 0o644)
 
         indexed: list[str] = []
         with mock.patch.object(cli, "classify", side_effect=lambda files: SyncPlan(
