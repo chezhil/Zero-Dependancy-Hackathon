@@ -54,14 +54,14 @@ There is no stemming (`run` will not match `running`), no boolean operators,
 and no prefix or fuzzy matching. `whoosh`, which we would otherwise have
 imported, has all of these.
 
-**Phrase search cannot span a stop word.** Quoting a query requires the terms
-to appear adjacent and in order, which works by checking that each term starts
-within three characters of where the previous one ended. Stop words are
-stripped from documents and queries alike, so they are simply not there to
-match: `"delta sync"` works, `"state of the art"` finds nothing. The three-
-character tolerance also means a phrase separated by a long run of punctuation
-will not match. We chose a rule that is easy to predict over one that is
-usually right.
+**Phrase search ignores stop words rather than tripping over them.** Quoting a
+query requires the terms to be consecutive *indexed tokens*. Because stop words
+are stripped at index time, they leave no gap: `"state of the art"` matches a
+document containing exactly that, and so would `"state art"`. Punctuation is
+likewise invisible, so `delta-sync` matches `"delta sync"`. A real indexed word
+between the terms does break the phrase, which is the case that matters. The
+cost is that a phrase cannot require a specific stop word — there is no way to
+ask for `"state of the art"` but not `"state in an art"`.
 
 **Snippets can go stale.** Only postings are stored, not document text, so
 `best_snippet` re-reads the file at search time. If the file changed since it

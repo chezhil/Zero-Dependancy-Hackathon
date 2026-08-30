@@ -17,10 +17,9 @@ from . import db
 from .tokenizer import tokenize_text
 from .types import SearchResult
 
-#: Characters allowed between two terms for them to count as adjacent in a
-#: phrase. One covers a space or a hyphen; three absorbs punctuation such as
-#: ``", "``. Anything wider is a different sentence, not a phrase.
-PHRASE_MAX_GAP = 3
+
+class StaleIndexError(RuntimeError):
+    """Raised when the index predates a feature the query needs."""
 
 
 def _like_escape(value: str) -> str:
@@ -61,31 +60,33 @@ def _filter_clauses(
 
 
 def _phrase_spans(
-    positions_by_term: dict[str, list[tuple[int, int]]], terms: list[str]
+    positions_by_term: dict[str, list[tuple[int, int, int]]], terms: list[str]
 ) -> list[tuple[int, int]]:
     """Return the spans of every run where *terms* appear adjacent, in order.
 
-    Only character offsets are stored, not token indices, so adjacency is
-    "the next term starts within ``PHRASE_MAX_GAP`` characters of where the
-    previous one ended". Stop words are stripped from documents and queries
-    alike, so a phrase containing one — ``"state of the art"`` — will not
-    match; that limitation is in the README.
+    Each occurrence carries its ordinal among the indexed tokens, so adjacency
+    is exactly "the next term is the next token" — an integer comparison, not
+    a guess about how far apart two words sit in characters. Stripped stop
+    words leave no gap in the ordinals, so ``"state of the art"`` matches, and
+    punctuation is irrelevant, so ``delta-sync`` matches ``"delta sync"``.
+    A real indexed word between the terms shifts the ordinals and correctly
+    breaks the phrase.
     """
     if not terms:
         return []
 
     head, *tail = terms
-    found: list[tuple[int, int]] = []
+    found: list[tuple[int, int, int]] = []
 
-    for start, end in sorted(positions_by_term.get(head, [])):
-        run = [(start, end)]
-        reach = end
+    for occurrence in sorted(positions_by_term.get(head, [])):
+        run = [occurrence]
+        ordinal = occurrence[2]
         for term in tail:
             following = next(
                 (
-                    span
-                    for span in sorted(positions_by_term.get(term, []))
-                    if reach < span[0] <= reach + PHRASE_MAX_GAP
+                    candidate
+                    for candidate in sorted(positions_by_term.get(term, []))
+                    if candidate[2] == ordinal + 1
                 ),
                 None,
             )
@@ -93,10 +94,10 @@ def _phrase_spans(
                 run = []
                 break
             run.append(following)
-            reach = following[1]
+            ordinal = following[2]
         found.extend(run)
 
-    return found
+    return [(start, end) for start, end, _ in found]
 
 
 def search(
@@ -175,10 +176,17 @@ def search(
         )
 
         scores: dict[str, float] = {}
-        positions: dict[str, dict[str, list[tuple[int, int]]]] = {}
+        positions: dict[str, dict[str, list[tuple[int, int, int]]]] = {}
+        stale = False
 
         for doc_id, term_id, frequency, positions_json, doc_path in cursor.fetchall():
-            spans = [tuple(pair) for pair in json.loads(positions_json)]
+            entries = json.loads(positions_json)
+            if phrase and any(len(entry) < 3 for entry in entries):
+                stale = True
+            spans = [
+                (entry[0], entry[1], entry[2] if len(entry) > 2 else -1)
+                for entry in entries
+            ]
             scores.setdefault(doc_path, 0.0)
             positions.setdefault(doc_path, {})[id_to_term[term_id]] = spans
 
@@ -186,6 +194,12 @@ def search(
             if frequency_in_corpus > 0:
                 idf = math.log(1.0 + total_docs / frequency_in_corpus)
                 scores[doc_path] += (1.0 + math.log(frequency)) * idf
+
+        if stale:
+            raise StaleIndexError(
+                "this index was built before phrase search and has no token "
+                "ordinals; re-run `index <dir>` to rebuild it"
+            )
 
         results: list[SearchResult] = []
         for doc_path, score in scores.items():
@@ -195,7 +209,11 @@ def search(
                 if not spans:
                     continue
             else:
-                spans = [span for term_spans in by_term.values() for span in term_spans]
+                spans = [
+                    (start, end)
+                    for term_spans in by_term.values()
+                    for start, end, _ in term_spans
+                ]
             results.append(
                 SearchResult(path=doc_path, score=score, match_positions=spans)
             )

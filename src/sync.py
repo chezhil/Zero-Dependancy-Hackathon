@@ -62,13 +62,17 @@ def apply_added_or_modified(doc: TokenizedDocument) -> None:
             
             conn.execute("DELETE FROM postings WHERE doc_id = ?", (doc_id,))
             
-            # Aggregate tokens
+            # Aggregate tokens. Each occurrence records its character span
+            # and its ordinal among the tokens we kept. The ordinal is what
+            # makes phrase matching exact: two terms are adjacent when their
+            # ordinals differ by one, regardless of how much punctuation or
+            # how many stripped stop words sit between them in the raw text.
             term_positions = {}
-            for token in doc.tokens:
+            for ordinal, token in enumerate(doc.tokens):
                 term = token.term
                 if term not in term_positions:
                     term_positions[term] = []
-                term_positions[term].append([token.start, token.end])
+                term_positions[term].append([token.start, token.end, ordinal])
                 
             for term, positions in term_positions.items():
                 conn.execute("INSERT OR IGNORE INTO terms (term) VALUES (?)", (term,))

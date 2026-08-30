@@ -46,12 +46,17 @@ def handle_search(query_string: str) -> tuple[int, bytes]:
     # Filters go to the ranker, which applies them in SQL before the limit.
     # Narrowing the returned page instead would silently drop matches that
     # the limit had already cut.
-    results = ranking.search(
-        query,
-        limit=SEARCH_LIMIT,
-        ext=params.get("ext", [None])[0],
-        path=params.get("path", [None])[0],
-    )
+    try:
+        results = ranking.search(
+            query,
+            limit=SEARCH_LIMIT,
+            ext=params.get("ext", [None])[0],
+            path=params.get("path", [None])[0],
+        )
+    except ranking.StaleIndexError as error:
+        # The index is readable but predates this query type. That is the
+        # operator's problem to fix, not a server fault.
+        return 409, json.dumps({"error": str(error)}).encode("utf-8")
 
     payload = []
     for result in results:

@@ -58,7 +58,7 @@ class TestRanking(unittest.TestCase):
         self.assertEqual(res, [])
 
     def test_quoted_query_requires_terms_to_be_adjacent(self) -> None:
-        """Only character offsets are stored, so adjacency is a gap check."""
+        """Adjacency is consecutive token ordinals, not proximity."""
         adjacent = TokenizedDocument(
             "adjacent.txt", 1.0, "the delta sync runs nightly",
             [Token("delta", 4, 9), Token("sync", 10, 14), Token("runs", 15, 19),
@@ -78,6 +78,69 @@ class TestRanking(unittest.TestCase):
         self.assertEqual(loose, {"adjacent.txt", "apart.txt"})
         self.assertEqual(strict, {"adjacent.txt"})
         self.assertEqual(reversed_, set())
+
+    def test_phrase_spans_a_stripped_stop_word(self) -> None:
+        """Stop words are not indexed, so they leave no gap in the ordinals.
+
+        Character distance cannot express this: "state" ends 8 characters
+        before "art" begins. Ordinals can — they are consecutive tokens.
+        """
+        doc = TokenizedDocument(
+            "art.txt", 1.0, "state of the art design",
+            [Token("state", 0, 5), Token("art", 13, 16), Token("design", 17, 23)],
+        )
+        sync.apply_added_or_modified(doc)
+
+        self.assertEqual(
+            [r.path for r in ranking.search('"state of the art"')], ["art.txt"]
+        )
+
+    def test_punctuation_between_terms_does_not_break_a_phrase(self) -> None:
+        doc = TokenizedDocument(
+            "hyphen.txt", 1.0, "the delta-sync pipeline",
+            [Token("delta", 4, 9), Token("sync", 10, 14), Token("pipeline", 15, 23)],
+        )
+        sync.apply_added_or_modified(doc)
+
+        self.assertEqual(
+            [r.path for r in ranking.search('"delta sync"')], ["hyphen.txt"]
+        )
+
+    def test_an_indexed_word_between_terms_breaks_the_phrase(self) -> None:
+        # Same character distance as the stop-word case above, but "happens"
+        # is a real token, so the ordinals are no longer consecutive.
+        doc = TokenizedDocument(
+            "between.txt", 1.0, "delta happens sync",
+            [Token("delta", 0, 5), Token("happens", 6, 13), Token("sync", 14, 18)],
+        )
+        sync.apply_added_or_modified(doc)
+
+        self.assertEqual(ranking.search('"delta sync"'), [])
+
+    def test_stale_postings_raise_rather_than_answer_wrongly(self) -> None:
+        """An index without ordinals cannot answer a phrase query at all."""
+        import json as _json
+
+        sync.apply_added_or_modified(TokenizedDocument(
+            "old.txt", 1.0, "delta sync", [Token("delta", 0, 5), Token("sync", 6, 10)],
+        ))
+        conn = db.connect(db.DB_PATH)
+        with conn:
+            for term_id, doc_id, raw in conn.execute(
+                "SELECT term_id, doc_id, positions_json FROM postings"
+            ).fetchall():
+                trimmed = _json.dumps([entry[:2] for entry in _json.loads(raw)])
+                conn.execute(
+                    "UPDATE postings SET positions_json = ? "
+                    "WHERE term_id = ? AND doc_id = ?",
+                    (trimmed, term_id, doc_id),
+                )
+        conn.close()
+
+        # A plain search is unaffected; only phrase matching needs ordinals.
+        self.assertEqual(len(ranking.search("delta")), 1)
+        with self.assertRaises(ranking.StaleIndexError):
+            ranking.search('"delta sync"')
 
     def test_phrase_spans_cover_only_the_phrase(self) -> None:
         doc = TokenizedDocument(

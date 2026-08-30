@@ -27,12 +27,22 @@ real substitutions do.
 ## Search: phrase matching came free
 
 Phrase search — requiring `"delta sync"` to appear adjacent rather than merely
-both present — needed no new storage. Every occurrence's character offsets were
-already in `postings.positions_json`, recorded so that snippets could highlight
-matches. Asking whether one term starts where another ended is a comparison
-over data we were already keeping. A decision made for highlighting turned out
-to carry a feature nobody had planned, which is the argument for storing
-positions rather than a bare term-document bitmap.
+both present — started as free. Every occurrence's character offsets were
+already in `postings.positions_json`, recorded so snippets could highlight
+matches, so the first implementation asked whether one term started within a
+few characters of where another ended.
+
+That heuristic could not be made correct. Stop words are stripped at index
+time, so `"state of the art"` leaves an eight-character hole that no threshold
+distinguishes from two unrelated words; widen it and unrelated words start
+matching. Character distance was measuring the wrong thing.
+
+The fix was one integer per occurrence: the token's ordinal among the terms we
+kept. Adjacency became `ordinal + 1` — exact, punctuation-blind, and blind to
+stripped stop words, which is precisely the behaviour a stop-word-stripping
+index should have. It is also cheaper than the heuristic it replaced, since it
+compares integers already in memory rather than re-reading files. Postings that
+predate the change are detected and refused rather than answered wrongly.
 
 ## Storage: why `sqlite3` is not the trick
 

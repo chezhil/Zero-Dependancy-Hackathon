@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from . import crawler, db, tokenizer
+from .ranking import StaleIndexError
 from .ranking import search as rank_search
 from .server import run_server
 from .snippets import best_snippet, merge_spans
@@ -115,7 +116,11 @@ def _run_search(
     as_json: bool,
 ) -> int:
     """Print ranked hits with their best snippet, matches highlighted."""
-    results = rank_search(query, ext=ext, path=path)
+    try:
+        results = rank_search(query, ext=ext, path=path)
+    except StaleIndexError as error:
+        print(f"error: {error}", file=sys.stderr)
+        return EXIT_BAD_ARGS
     if not results:
         if not as_json:
             print(f"no results for {query!r}", file=sys.stderr)
