@@ -1,6 +1,7 @@
 *.log
 *.py[cod]
 .DS_Store
+.demo/
 .repro/
 __pycache__/
 index.db

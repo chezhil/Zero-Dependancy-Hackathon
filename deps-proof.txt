@@ -1,5 +1,5 @@
 Dependency proof — Zero-Dependency Local Search Engine (Track D)
-Generated: 2026-08-30 13:26 UTC
+Generated: 2026-08-30 13:53 UTC
 Python:    Python 3.14.7
 
 ==============================================================
@@ -53,6 +53,6 @@ A private, offline search engine for a folder.
 
 $ python3.14 -S -m unittest discover -s tests
 ----------------------------------------------------------------------
-Ran 70 tests in 1.269s
+Ran 70 tests in 0.247s
 
 OK

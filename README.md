@@ -72,6 +72,8 @@ make            # indexes the current directory
 | `stats` | What the index holds |
 | `serve --port 8000` | Web dashboard |
 
+`make demo` runs a guided tour of all of these against a generated corpus.
+
 All prefixed with `python3.14 -m src.cli`. Exit codes: `0` success, `1` no
 results or nothing to do, `2` bad arguments. Results go to stdout, diagnostics
 to stderr, so `search … --json | jq` works.
@@ -88,6 +90,54 @@ largest documents
     1,140  tests/test_ranking.py
     1,122  tests/test_tokenizer.py
 ```
+
+## Try it on a sample corpus
+
+```
+make demo
+```
+
+Builds eleven small files under `.demo/`, indexes them, and runs ten searches
+against them with a line of commentary each — rare versus common terms, the
+difference quoting makes, filters, non-English text, and a re-sync that skips
+ten of the eleven files. It touches neither your own index nor the repository,
+and `make clean` removes it. Roughly thirty seconds, and it is the fastest way
+to see what the tool actually does.
+
+## Reading the results
+
+```
+ 4.0770  /home/you/notes/data/sync.log
+          2026-03-11 10:04 delta sync started 2026-03-11 10:04 delta sync finished
+ 2.4079  /home/you/notes/docs/glossary.md
+          **delta sync** — updating only what changed since last time. **inverted
+```
+
+Two lines per hit: the score and path, then the excerpt.
+
+**The score is relative, not absolute.** It is the TF-IDF sum, so it means
+only "this ranks above that". The gap above is term frequency: the first file
+says `delta sync` twice, the second says it once. It is not double the score,
+because the formula is `1 + ln(TF)` — the second mention counts, but less than
+the first. Files the ranker genuinely cannot separate get identical scores and
+are then ordered by path, so repeated runs print the same thing.
+
+**The excerpt is the densest cluster of your terms**, about 100 characters,
+extended to whole words at both ends. Newlines are flattened to spaces so each
+hit stays on one line. Matched terms are bold yellow — automatically dropped
+when output is not a terminal, so `--json | jq` stays clean.
+
+**Quoting changes what is being asked.** This is the one thing worth knowing
+before you start:
+
+| Query | Means |
+|---|---|
+| `search delta sync` | both words appear somewhere in the file, in any order |
+| `search '"delta sync"'` | the words appear adjacent, in that order |
+
+A file containing "sync delta ordering" matches the first and not the second.
+The outer single quotes are for your shell; the inner double quotes are what
+the tool reads.
 
 ## How it works
 
