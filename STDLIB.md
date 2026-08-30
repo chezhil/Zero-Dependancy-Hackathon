@@ -12,6 +12,7 @@ real substitutions do.
 | `chardet` / `charset-normalizer` | `open(..., encoding="utf-8")` with an `errors="ignore"` retry | We do not need to identify the encoding, only to avoid crashing on files that are not clean UTF-8. Detection would be a guess we then ignore. |
 | `python-magic` / `filetype` | A suffix + filename table in `crawler.py` | Those packages sniff magic bytes, which means opening every candidate file — exactly what this crawler must not do. See the note below. |
 | `pathspec` / `scandir` | `os.walk` with in-place `dirnames[:]` pruning | Assigning into `dirnames` stops the walk descending into `.git`, `node_modules`, and friends without a matching library. |
+| `reprotest` / `diffoscope` | `hashlib.sha256` + `subprocess` in `tools/repro.py` | Verifying a deterministic build is two builds and a digest comparison; the reproducibility toolchain exists for artifacts far more complex than a single SQLite file. |
 | `pytest` | `unittest` + `unittest.mock` | Fixtures become `setUp` plus `addCleanup`; `mock.patch` covers the one test that proves the crawler never opens a file. |
 | `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, and incremental delta sync are completely hand-rolled. |
 | `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |

@@ -1,6 +1,6 @@
 PYTHON ?= python3.14
 
-.PHONY: all run test deps clean
+.PHONY: all run test deps repro clean
 
 # One command to a runnable artifact — no venv needed, stdlib only.
 all: run
@@ -15,5 +15,9 @@ test: deps
 deps:
 	$(PYTHON) tools/check_deps.py
 
+# Reproducible Build challenge: two builds, one hash.
+repro:
+	$(PYTHON) tools/repro.py
+
 clean:
-	rm -rf index.db `find . -name __pycache__`
+	rm -rf index.db .repro `find . -name __pycache__`

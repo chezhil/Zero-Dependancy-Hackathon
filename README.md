@@ -85,6 +85,45 @@ running the CLI from a different directory looks at a different index.
 is that a hand-rolled Python tokenizer and a per-term SQL query per search are
 not going to beat a mature C-backed index, and we did not try to.
 
+## Reproducible build
+
+The artifact is `index.db`. Built twice from identical inputs, it is
+byte-identical:
+
+```
+$ make repro
+build 1: 057c4924e36abc8a80193f45d92cf7ac76554eb177d44a22ecb4b587e2265da2
+build 2: 057c4924e36abc8a80193f45d92cf7ac76554eb177d44a22ecb4b587e2265da2
+
+PASS: byte-identical across two builds.
+```
+
+`make repro` generates a fixed 40-file corpus, indexes it, throws the corpus
+away, regenerates it, and indexes it again. The files are written in a
+deliberately unsorted order, so any dependence on directory-listing order would
+show up as a mismatch.
+
+**Why it holds.** Two decisions, neither of them accidental. `crawler.walk`
+sorts its results before returning, so the index does not inherit whatever
+order `os.walk` happened to yield. And nothing in the schema or the sync path
+records a wall-clock time — the only timestamps stored are the indexed files'
+own mtimes, which are properties of the corpus rather than of the build.
+
+**What this does not claim.** The digest above is not a universal constant, and
+you should not expect to reproduce that exact string. Two things are real
+inputs to the index and correctly change its bytes:
+
+- **File mtimes.** Touch a file and the index changes. It has to — that is the
+  signal the whole delta sync is built on.
+- **Absolute paths.** Documents are stored by resolved absolute path, so the
+  same corpus indexed at a different location produces a different database.
+
+Both mean your `make repro` will print a different pair of digests from the one
+above. What it must print is *two digests that match each other*, and that is
+what the check verifies. We tested the ordering claim directly: the same corpus
+with the same mtimes at the same path, created zebra-first and then
+alpha-first, hashes identically both ways.
+
 ## License
 
 MIT — see [LICENSE](LICENSE).
