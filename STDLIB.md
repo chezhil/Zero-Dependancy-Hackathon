@@ -55,3 +55,6 @@ character near the top of a file would shift every offset after it, and
 We match `\b[A-Za-z0-9_]+\b` against the text as read and lowercase only the
 matched run, which is always ASCII and therefore always the same length.
 Behaviour is otherwise identical, Unicode word boundaries included.
+
+## Web Server Choices
+The web server uses `http.server.ThreadingHTTPServer` which is documented as "not for production", but fulfills the zero-dependency requirement for this hackathon while correctly handling concurrent requests. For database thread-safety, since this layer only ever performs reads, the simplest and safest approach is used: opening a fresh SQLite connection per request thread.
