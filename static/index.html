@@ -8,9 +8,17 @@
             font-family: sans-serif;
             margin: 2rem auto;
             max-width: 800px;
+            /* Declared explicitly: with no background the page inherits the
+               browser's dark-mode canvas while these colours stay light-mode,
+               which renders dark text on a dark ground. */
+            background: #ffffff;
+            color: #111111;
         }
         #search-input {
             width: 100%;
+            box-sizing: border-box;
+            background: #ffffff;
+            color: #111111;
             padding: 0.5rem;
             font-size: 1.2rem;
             margin-bottom: 1rem;
@@ -47,6 +55,13 @@
         const resultsDiv = document.getElementById('results');
         let debounceTimer;
 
+        function showMessage(text, isError) {
+            const p = document.createElement('p');
+            if (isError) p.style.color = 'red';
+            p.textContent = text;
+            resultsDiv.replaceChildren(p);
+        }
+
         input.addEventListener('input', () => {
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(() => {
@@ -63,29 +78,43 @@
                 const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
                 if (!response.ok) {
                     const error = await response.json();
-                    resultsDiv.innerHTML = `<p style="color:red">Error: ${error.error}</p>`;
+                    showMessage(`Error: ${error.error}`, true);
                     return;
                 }
                 const data = await response.json();
                 
                 if (data.length === 0) {
-                    resultsDiv.innerHTML = '<p>No results found.</p>';
+                    showMessage('No results found.');
                     return;
                 }
                 
-                let html = '';
-                for (const item of data) {
-                    html += `
-                        <div class="result-item">
-                            <div class="result-path">${item.path}</div>
-                            <div class="result-score">Score: ${item.score.toFixed(4)}</div>
-                            <div class="result-snippet">${item.snippet_html}</div>
-                        </div>
-                    `;
-                }
-                resultsDiv.innerHTML = html;
+                // Only snippet_html is trusted markup: the server escaped the
+                // document text and added the <mark> tags itself. Everything
+                // else — the file path above all — is arbitrary text from the
+                // filesystem and goes in as textContent, never as HTML. A file
+                // named `<img src=x onerror=...>.txt` would otherwise run
+                // script here.
+                resultsDiv.replaceChildren(...data.map(item => {
+                    const card = document.createElement('div');
+                    card.className = 'result-item';
+
+                    const path = document.createElement('div');
+                    path.className = 'result-path';
+                    path.textContent = item.path;
+
+                    const score = document.createElement('div');
+                    score.className = 'result-score';
+                    score.textContent = `Score: ${item.score.toFixed(4)}`;
+
+                    const snippet = document.createElement('div');
+                    snippet.className = 'result-snippet';
+                    snippet.innerHTML = item.snippet_html;
+
+                    card.append(path, score, snippet);
+                    return card;
+                }));
             } catch (err) {
-                resultsDiv.innerHTML = `<p style="color:red">Network Error</p>`;
+                showMessage('Network Error', true);
             }
         }
     </script>

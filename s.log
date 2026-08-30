@@ -1,0 +1,5 @@
+Listening on http://127.0.0.1:8946
+GET / 200 1ms
+GET /favicon.ico 404 0ms
+GET /api/search?q=tokenizer 200 5ms
+GET /api/search?q=inverted%20index 200 2ms

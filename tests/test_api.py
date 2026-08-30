@@ -122,6 +122,24 @@ class TestApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<input", body)
 
+    def test_file_paths_are_never_injected_as_html(self) -> None:
+        """A file name is arbitrary text and must not reach ``innerHTML``.
+
+        A file called ``<img src=x onerror=...>.txt`` in an indexed folder
+        would otherwise run script in the dashboard. The server sends the path
+        unescaped by design — the page is what must render it inertly — so the
+        guard lives here, on the page source.
+        """
+        page = (Path(__file__).resolve().parent.parent / "static" / "index.html").read_text(
+            encoding="utf-8"
+        )
+
+        self.assertIn("path.textContent = item.path", page)
+        self.assertNotIn("${item.path}", page)
+        # snippet_html is the one deliberate exception: api.py escaped it and
+        # added the <mark> tags itself.
+        self.assertEqual(page.count(".innerHTML = item.snippet_html"), 1)
+
     def test_concurrent_connections(self) -> None:
         with ThreadPoolExecutor(max_workers=10) as pool:
             responses = [
