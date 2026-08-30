@@ -79,3 +79,7 @@ running the CLI from a different directory looks at a different index.
 `whoosh` was run, so we are not going to quote a number; the honest statement
 is that a hand-rolled Python tokenizer and a per-term SQL query per search are
 not going to beat a mature C-backed index, and we did not try to.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
