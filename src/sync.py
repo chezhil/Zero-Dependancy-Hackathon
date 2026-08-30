@@ -2,8 +2,17 @@
 """
 
 import json
-from .types import FileMeta, SyncPlan, TokenizedDocument
+import sqlite3
 from . import db
+from .types import FileMeta, SyncPlan, TokenizedDocument
+
+#: How many terms to resolve to ids per SELECT. SQLite caps the number of
+#: host parameters in one statement; staying well under it keeps the batch
+#: safe on every build without querying the limit at runtime.
+_ID_LOOKUP_CHUNK = 500
+
+#: Documents per transaction when indexing a directory. See ``Writer``.
+COMMIT_EVERY = 50
 
 def classify(files: list[FileMeta]) -> SyncPlan:
     """Diff the on-disk walk against the ``documents`` table by path + mtime.
@@ -42,47 +51,136 @@ def classify(files: list[FileMeta]) -> SyncPlan:
     return SyncPlan(added=added, modified=modified, removed=removed)
 
 
+def _write_document(conn: sqlite3.Connection, doc: TokenizedDocument) -> None:
+    """Replace *doc*'s row and all of its postings on an open connection.
+
+    Takes the connection rather than opening one so a caller indexing a whole
+    directory can group many documents into one transaction.
+    """
+    # Upsert the documents row
+    conn.execute("""
+        INSERT INTO documents (path, mtime, token_count)
+        VALUES (?, ?, ?)
+        ON CONFLICT(path) DO UPDATE SET
+            mtime=excluded.mtime,
+            token_count=excluded.token_count
+    """, (doc.path, doc.mtime, len(doc.tokens)))
+    
+    # Delete old postings explicitly
+    cursor = conn.execute("SELECT id FROM documents WHERE path = ?", (doc.path,))
+    doc_id = cursor.fetchone()[0]
+    
+    conn.execute("DELETE FROM postings WHERE doc_id = ?", (doc_id,))
+    
+    # Aggregate tokens. Each occurrence records its character span
+    # and its ordinal among the tokens we kept. The ordinal is what
+    # makes phrase matching exact: two terms are adjacent when their
+    # ordinals differ by one, regardless of how much punctuation or
+    # how many stripped stop words sit between them in the raw text.
+    term_positions = {}
+    for ordinal, token in enumerate(doc.tokens):
+        term = token.term
+        if term not in term_positions:
+            term_positions[term] = []
+        term_positions[term].append([token.start, token.end, ordinal])
+        
+    # Three statements per term — insert, look up, insert — is three
+    # round trips through the SQL layer for every distinct word in
+    # every document. Batched, it is a handful of statements per
+    # document regardless of vocabulary size.
+    terms = list(term_positions)
+    conn.executemany(
+        "INSERT OR IGNORE INTO terms (term) VALUES (?)",
+        [(term,) for term in terms],
+    )
+
+    term_ids: dict[str, int] = {}
+    for offset in range(0, len(terms), _ID_LOOKUP_CHUNK):
+        chunk = terms[offset:offset + _ID_LOOKUP_CHUNK]
+        placeholders = ",".join("?" for _ in chunk)
+        term_ids.update(conn.execute(
+            f"SELECT term, id FROM terms WHERE term IN ({placeholders})",
+            chunk,
+        ).fetchall())
+
+    conn.executemany(
+        "INSERT INTO postings (term_id, doc_id, term_frequency, positions_json)"
+        " VALUES (?, ?, ?, ?)",
+        [
+            (term_ids[term], doc_id, len(positions), json.dumps(positions))
+            for term, positions in term_positions.items()
+        ],
+    )
+
+
+def _delete_document(conn: sqlite3.Connection, path: str) -> None:
+    """Remove *path*'s row; its postings cascade."""
+    conn.execute("DELETE FROM documents WHERE path = ?", (path,))
+
+
+class Writer:
+    """Applies a run of changes, committing every *commit_every* documents.
+
+    Committing after each document costs an fsync each time, which dominates
+    indexing: 800 documents spend five of their six seconds there. Committing
+    once for the whole run is far faster but throws away the property that
+    makes a crash survivable — a killed process would lose everything rather
+    than everything since the last commit.
+
+    Batching keeps both. A crash still leaves a valid database containing
+    whole documents, and ``update`` re-indexes whatever the last partial
+    batch had not committed. The cost of a crash is bounded redo work, not
+    corruption and not the whole run.
+
+    Writes are not thread-safe; one Writer belongs to one indexing run.
+    """
+
+    def __init__(self, commit_every: int = COMMIT_EVERY) -> None:
+        self._commit_every = max(1, commit_every)
+        self._pending = 0
+        self._conn: sqlite3.Connection | None = None
+
+    def __enter__(self) -> "Writer":
+        self._conn = db.connect(db.DB_PATH)
+        self._conn.execute("BEGIN")
+        return self
+
+    def __exit__(self, exc_type: object, exc: object, tb: object) -> None:
+        assert self._conn is not None
+        try:
+            if exc_type is None:
+                self._conn.commit()
+            else:
+                self._conn.rollback()
+        finally:
+            self._conn.close()
+            self._conn = None
+
+    def _tick(self) -> None:
+        assert self._conn is not None
+        self._pending += 1
+        if self._pending >= self._commit_every:
+            self._conn.commit()
+            self._conn.execute("BEGIN")
+            self._pending = 0
+
+    def add(self, doc: TokenizedDocument) -> None:
+        assert self._conn is not None
+        _write_document(self._conn, doc)
+        self._tick()
+
+    def remove(self, path: str) -> None:
+        assert self._conn is not None
+        _delete_document(self._conn, path)
+        self._tick()
+
+
 def apply_added_or_modified(doc: TokenizedDocument) -> None:
     """Insert-or-replace the document row, then replace all of its postings."""
     conn = db.connect(db.DB_PATH)
     try:
         with conn:
-            # Upsert the documents row
-            conn.execute("""
-                INSERT INTO documents (path, mtime, token_count)
-                VALUES (?, ?, ?)
-                ON CONFLICT(path) DO UPDATE SET
-                    mtime=excluded.mtime,
-                    token_count=excluded.token_count
-            """, (doc.path, doc.mtime, len(doc.tokens)))
-            
-            # Delete old postings explicitly
-            cursor = conn.execute("SELECT id FROM documents WHERE path = ?", (doc.path,))
-            doc_id = cursor.fetchone()[0]
-            
-            conn.execute("DELETE FROM postings WHERE doc_id = ?", (doc_id,))
-            
-            # Aggregate tokens. Each occurrence records its character span
-            # and its ordinal among the tokens we kept. The ordinal is what
-            # makes phrase matching exact: two terms are adjacent when their
-            # ordinals differ by one, regardless of how much punctuation or
-            # how many stripped stop words sit between them in the raw text.
-            term_positions = {}
-            for ordinal, token in enumerate(doc.tokens):
-                term = token.term
-                if term not in term_positions:
-                    term_positions[term] = []
-                term_positions[term].append([token.start, token.end, ordinal])
-                
-            for term, positions in term_positions.items():
-                conn.execute("INSERT OR IGNORE INTO terms (term) VALUES (?)", (term,))
-                cursor = conn.execute("SELECT id FROM terms WHERE term = ?", (term,))
-                term_id = cursor.fetchone()[0]
-                
-                conn.execute("""
-                    INSERT INTO postings (term_id, doc_id, term_frequency, positions_json)
-                    VALUES (?, ?, ?, ?)
-                """, (term_id, doc_id, len(positions), json.dumps(positions)))
+            _write_document(conn, doc)
     finally:
         conn.close()
 
@@ -92,6 +190,6 @@ def apply_removed(path: str) -> None:
     conn = db.connect(db.DB_PATH)
     try:
         with conn:
-            conn.execute("DELETE FROM documents WHERE path = ?", (path,))
+            _delete_document(conn, path)
     finally:
         conn.close()

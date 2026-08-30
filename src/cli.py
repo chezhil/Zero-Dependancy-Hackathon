@@ -16,7 +16,7 @@ from .ranking import StaleIndexError
 from .ranking import search as rank_search
 from .server import run_server
 from .snippets import best_snippet, merge_spans
-from .sync import apply_added_or_modified, apply_removed, classify
+from .sync import Writer, classify
 
 EXIT_OK = 0
 EXIT_NO_RESULTS = 1
@@ -80,19 +80,22 @@ def _run_sync(directory: Path, *, rebuild: bool) -> int:
 
     touched = 0
     unreadable = 0
-    for path in plan.added + plan.modified:
-        try:
-            document = tokenizer.tokenize(path)
-        except OSError as error:
-            # A permission-denied file, or one deleted between the walk and
-            # the read, must not abandon the rest of the directory.
-            print(f"warning: skipped {path}: {error.strerror}", file=sys.stderr)
-            unreadable += 1
-            continue
-        apply_added_or_modified(document)
-        touched += 1
-    for path in plan.removed:
-        apply_removed(path)
+    # One writer for the run, committing in batches. Committing per document
+    # would spend most of the wall clock in fsync.
+    with Writer() as writer:
+        for path in plan.added + plan.modified:
+            try:
+                document = tokenizer.tokenize(path)
+            except OSError as error:
+                # A permission-denied file, or one deleted between the walk
+                # and the read, must not abandon the rest of the directory.
+                print(f"warning: skipped {path}: {error.strerror}", file=sys.stderr)
+                unreadable += 1
+                continue
+            writer.add(document)
+            touched += 1
+        for path in plan.removed:
+            writer.remove(path)
 
     if touched == 0 and not plan.removed:
         print(f"{len(files)} files scanned, nothing changed.", file=sys.stderr)

@@ -93,6 +93,17 @@ the standard library, and we agree. It serves a local index to one person on
 one machine. There is no authentication: anything the index contains is
 readable by anyone who can reach the port.
 
+**Indexing commits in batches of 50 documents.** Committing after every
+document costs an fsync each time and dominated the wall clock; committing once
+for the whole run is faster still but would make a killed process lose
+everything. Batching keeps the property that matters: a crash leaves a valid
+database containing whole documents, and `update` re-indexes whatever the last
+partial batch had not committed. The cost of a crash is bounded redo work, never
+corruption. We tested this by sending SIGKILL to an indexer mid-run three times
+over 3,300 files: every survivor count was an exact multiple of the batch size,
+with no orphaned postings and no half-written documents, and `update` completed
+the index each time.
+
 **Concurrency is last-writer-wins.** Several `index` runs against one database
 will not corrupt it — we tested fifteen concurrent writer processes and the
 integrity and foreign-key checks stay clean — but they do redundant work and

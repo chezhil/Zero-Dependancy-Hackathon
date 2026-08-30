@@ -177,11 +177,23 @@ class TestCli(TokenizerTestCase):
             self.addCleanup(os.chmod, locked, 0o644)
 
         indexed: list[str] = []
+
+        class RecordingWriter:
+            def __enter__(inner):
+                return inner
+
+            def __exit__(inner, *exc: object) -> None:
+                return None
+
+            def add(inner, doc: object) -> None:
+                indexed.append(doc.path)
+
+            def remove(inner, path: str) -> None:
+                pass
+
         with mock.patch.object(cli, "classify", side_effect=lambda files: SyncPlan(
             added=[meta.path for meta in files], modified=[], removed=[]
-        )), mock.patch.object(
-            cli, "apply_added_or_modified", side_effect=lambda doc: indexed.append(doc.path)
-        ), mock.patch.object(cli, "apply_removed"), \
+        )), mock.patch.object(cli, "Writer", RecordingWriter), \
                 contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
             exit_code = cli._run_sync(self.root, rebuild=False)

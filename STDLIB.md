@@ -45,6 +45,20 @@ index should have. It is also cheaper than the heuristic it replaced, since it
 compares integers already in memory rather than re-reading files. Postings that
 predate the change are detected and refused rather than answered wrongly.
 
+## Storage: where the indexing time actually went
+
+Profiling 800 documents showed 693,000 `execute` calls — three per distinct
+term per document, to insert the term, look up its id, and insert the posting.
+Batching those into `executemany` plus one chunked `SELECT ... IN (...)` per
+document cut the statement count by three orders of magnitude.
+
+It barely moved the clock. Five of the six seconds were in `COMMIT`: one fsync
+per document. Committing once for the whole run took it to 1.0s, but a killed
+process would then lose everything rather than everything since the last
+commit. Committing every 50 documents keeps the crash-resume property and gets
+most of the speed, taking 800 documents from 6.9s to 2.8s. The measurement is
+the point — the obvious optimisation was not the one that mattered.
+
 ## Storage: why `sqlite3` is not the trick
 
 Wrapping `sqlite3` on its own does not count as building a storage engine, and

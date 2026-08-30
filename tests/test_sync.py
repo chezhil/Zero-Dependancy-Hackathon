@@ -157,6 +157,80 @@ class TestSync(unittest.TestCase):
         self.assertEqual(plan.added, [])
         self.assertEqual(plan.removed, [])
 
+    def _doc(self, name: str) -> TokenizedDocument:
+        return TokenizedDocument(
+            name, 1.0, "alpha beta", [Token("alpha", 0, 5), Token("beta", 6, 10)]
+        )
+
+    def test_writer_commits_in_batches(self) -> None:
+        """Work before the last batch boundary survives an abrupt end.
+
+        This is what makes a killed index run resumable rather than lost:
+        committing once for the whole run would be faster still and would
+        throw that away.
+        """
+        writer = sync.Writer(commit_every=2)
+        writer.__enter__()
+        for index in range(5):
+            writer.add(self._doc(f"/d{index}.txt"))
+
+        # Look from a second connection: it can only see committed rows.
+        observer = db.connect(db.DB_PATH)
+        committed = observer.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        observer.close()
+        self.assertEqual(committed, 4, "two batches of two should be durable")
+
+        writer.__exit__(None, None, None)
+
+        observer = db.connect(db.DB_PATH)
+        self.assertEqual(
+            observer.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 5
+        )
+        observer.close()
+
+    def test_writer_rolls_back_the_open_batch_on_error(self) -> None:
+        with self.assertRaises(RuntimeError):
+            with sync.Writer(commit_every=100) as writer:
+                writer.add(self._doc("/kept.txt"))
+                raise RuntimeError("boom")
+
+        conn = db.connect(db.DB_PATH)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 0)
+        conn.close()
+
+    def test_writer_leaves_no_orphaned_postings_when_removing(self) -> None:
+        with sync.Writer(commit_every=2) as writer:
+            for index in range(3):
+                writer.add(self._doc(f"/r{index}.txt"))
+            writer.remove("/r1.txt")
+
+        conn = db.connect(db.DB_PATH)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 2)
+        self.assertEqual(conn.execute(
+            "SELECT COUNT(*) FROM postings p "
+            "LEFT JOIN documents d ON p.doc_id = d.id WHERE d.id IS NULL"
+        ).fetchone()[0], 0)
+        conn.close()
+
+    def test_writer_and_the_standalone_call_write_the_same_rows(self) -> None:
+        sync.apply_added_or_modified(self._doc("/single.txt"))
+        with sync.Writer() as writer:
+            writer.add(self._doc("/batched.txt"))
+
+        conn = db.connect(db.DB_PATH)
+        rows = {}
+        for path in ("/single.txt", "/batched.txt"):
+            doc_id = conn.execute(
+                "SELECT id FROM documents WHERE path = ?", (path,)
+            ).fetchone()[0]
+            rows[path] = sorted(conn.execute(
+                "SELECT t.term, p.term_frequency, p.positions_json FROM postings p "
+                "JOIN terms t ON t.id = p.term_id WHERE p.doc_id = ?", (doc_id,)
+            ).fetchall())
+        conn.close()
+
+        self.assertEqual(rows["/single.txt"], rows["/batched.txt"])
+
 
 if __name__ == "__main__":
     unittest.main()
