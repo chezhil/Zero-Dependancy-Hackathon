@@ -1,13 +1,16 @@
 """Person 1 — unittest cases for crawler + tokenizer."""
 
+import contextlib
+import io
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from src import crawler
+from src import cli, crawler
 from src.tokenizer import STOP_WORDS, tokenize, tokenize_text
+from src.types import SyncPlan
 
 
 class TokenizerTestCase(unittest.TestCase):
@@ -132,6 +135,44 @@ class TestCrawler(TokenizerTestCase):
         paths = [meta.path for meta in crawler.walk(self.root)]
 
         self.assertEqual(paths, sorted(paths))
+
+
+class TestCli(TokenizerTestCase):
+    def test_unreadable_file_does_not_abandon_the_run(self) -> None:
+        """One permission-denied file must not cost the whole directory."""
+        self.write("readable-a.txt", "alpha content")
+        self.write("readable-b.txt", "beta content")
+        locked = self.write("locked.txt", "secret")
+        os.chmod(locked, 0o000)
+        self.addCleanup(os.chmod, locked, 0o644)
+
+        indexed: list[str] = []
+        with mock.patch.object(cli, "classify", side_effect=lambda files: SyncPlan(
+            added=[meta.path for meta in files], modified=[], removed=[]
+        )), mock.patch.object(
+            cli, "apply_added_or_modified", side_effect=lambda doc: indexed.append(doc.path)
+        ), mock.patch.object(cli, "apply_removed"), \
+                contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            exit_code = cli._run_sync(self.root, rebuild=False)
+
+        self.assertEqual(exit_code, 0)
+        self.assertEqual(
+            sorted(Path(p).name for p in indexed),
+            ["readable-a.txt", "readable-b.txt"],
+        )
+
+    def test_out_of_range_port_is_a_usage_error(self) -> None:
+        with self.assertRaises(SystemExit) as caught:
+            cli.build_parser().parse_args(["serve", "--port", "99999"])
+
+        self.assertEqual(caught.exception.code, 2)
+
+    def test_exit_codes(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(cli._run_sync(self.root / "nope", rebuild=False), 2)
+            with mock.patch.object(cli, "rank_search", return_value=[]):
+                self.assertEqual(cli._run_search("nothing"), 1)
 
 
 if __name__ == "__main__":

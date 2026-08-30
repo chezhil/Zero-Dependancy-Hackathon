@@ -29,5 +29,53 @@ Exit codes: `0` success, `1` no results / not found, `2` bad arguments.
 
 ## Honest limits
 
-_TODO (Phase 4): what it does badly, what it is slower at than the library
-we would normally have imported, and where the ranking is naive._
+Measured, not guessed. These are the things we would want to know before
+installing this.
+
+**It only indexes ASCII words.** Terms are matched with
+`\b[A-Za-z0-9_]+\b`, so `café`, `naïve`, `東京`, and every non-Latin script
+produce no tokens at all and are unsearchable. This is the single biggest
+functional gap; it is a one-line change to the pattern, and we chose to
+document it rather than change a contract the whole team had agreed on
+mid-integration.
+
+**Ranking is naive.** Log-smoothed TF-IDF with no length normalisation, so a
+long document can outrank a short, more relevant one purely by repetition.
+There is no stemming (`run` will not match `running`), no phrase search, no
+boolean operators, no prefix or fuzzy matching. `whoosh`, which we would
+otherwise have imported, has all of these.
+
+**Snippets can go stale.** Only postings are stored, not document text, so
+`best_snippet` re-reads the file at search time. If the file changed since it
+was indexed, the excerpt may be misaligned or empty until the next `update`.
+That is a deliberate storage-versus-compute trade, not an oversight.
+
+**Change detection is mtime-only.** A file edited twice within the same
+filesystem mtime tick is missed, and touching a file without changing it
+forces a needless re-index. We compare mtimes for inequality rather than
+"newer", so a restored backup is correctly seen as a change; we do not hash
+contents, because hashing would mean reading every file on every run and that
+is exactly what this design avoids.
+
+**Text detection is by filename.** A binary file named `.txt` gets indexed as
+garbage, and a text file with an unusual extension on our binary list is
+skipped. Sniffing magic bytes would be more accurate but would require
+opening every candidate file on every run — see `STDLIB.md`.
+
+**The server is not for production.** `http.server` is documented as such by
+the standard library, and we agree. It serves a local index to one person on
+one machine. There is no authentication: anything the index contains is
+readable by anyone who can reach the port.
+
+**Concurrency is last-writer-wins.** Several `index` runs against one database
+will not corrupt it — we tested fifteen concurrent writer processes and the
+integrity and foreign-key checks stay clean — but they do redundant work and
+the final state is whichever finished last. There is no write lock.
+
+**`index.db` lives in the working directory**, not in the indexed folder, so
+running the CLI from a different directory looks at a different index.
+
+**It is slower than the library we would have imported.** No benchmark against
+`whoosh` was run, so we are not going to quote a number; the honest statement
+is that a hand-rolled Python tokenizer and a per-term SQL query per search are
+not going to beat a mature C-backed index, and we did not try to.

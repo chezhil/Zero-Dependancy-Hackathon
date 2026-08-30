@@ -129,5 +129,34 @@ class TestSync(unittest.TestCase):
         self.assertEqual(len(cursor.fetchall()), 1)
         conn.close()
 
+    def test_mtime_going_backwards_counts_as_modified(self) -> None:
+        """A restored backup has an older mtime but different content.
+
+        Comparing with ``>`` would call this unchanged and leave the index
+        serving text the file no longer holds.
+        """
+        import tempfile as _tempfile
+        from pathlib import Path as _Path
+
+        with _tempfile.TemporaryDirectory() as workdir:
+            doc = _Path(workdir) / "restored.txt"
+            doc.write_text("newer content", encoding="utf-8")
+            os.utime(doc, (5000, 5000))
+
+            conn = db.connect(db.DB_PATH)
+            with conn:
+                conn.execute(
+                    "INSERT INTO documents (path, mtime, token_count) VALUES (?, ?, ?)",
+                    (str(doc), 9000.0, 2),
+                )
+            conn.close()
+
+            plan = sync.classify([FileMeta(path=str(doc), mtime=5000.0)])
+
+        self.assertEqual(plan.modified, [str(doc)])
+        self.assertEqual(plan.added, [])
+        self.assertEqual(plan.removed, [])
+
+
 if __name__ == "__main__":
     unittest.main()

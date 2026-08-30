@@ -1,0 +1,54 @@
+Dependency proof — Zero-Dependency Local Search Engine (Track D)
+Generated: 2026-08-30 10:53 UTC
+Python:    Python 3.14.7
+
+==============================================================
+1. The dependency manifest is empty
+==============================================================
+$ wc -c requirements.txt
+       0 requirements.txt
+
+==============================================================
+2. Every module the project imports is in the standard library
+==============================================================
+$ python3.14 tools/check_deps.py
+23 top-level modules imported:
+  argparse
+  ast
+  concurrent
+  contextlib
+  dataclasses
+  html
+  http
+  io
+  json
+  math
+  os
+  pathlib
+  re
+  socket
+  sqlite3
+  src
+  sys
+  tempfile
+  threading
+  time
+  traceback
+  unittest
+  urllib
+
+PASS: every import resolves to the Python standard library.
+
+==============================================================
+3. It runs with site-packages disabled (python -S)
+==============================================================
+$ python3.14 -S -m src.cli --help    # abridged
+usage: python -m src.cli [-h] {index,update,search,serve} ...
+
+A private, offline search engine for a folder.
+
+$ python3.14 -S -m unittest discover -s tests
+----------------------------------------------------------------------
+Ran 27 tests in 1.204s
+
+OK

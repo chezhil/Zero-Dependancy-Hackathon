@@ -76,20 +76,32 @@ def _run_sync(directory: Path, *, rebuild: bool) -> int:
     files = crawler.walk(directory)
     plan = classify(files)
 
+    touched = 0
+    unreadable = 0
     for path in plan.added + plan.modified:
-        apply_added_or_modified(tokenizer.tokenize(path))
+        try:
+            document = tokenizer.tokenize(path)
+        except OSError as error:
+            # A permission-denied file, or one deleted between the walk and
+            # the read, must not abandon the rest of the directory.
+            print(f"warning: skipped {path}: {error.strerror}", file=sys.stderr)
+            unreadable += 1
+            continue
+        apply_added_or_modified(document)
+        touched += 1
     for path in plan.removed:
         apply_removed(path)
 
-    touched = len(plan.added) + len(plan.modified)
     if touched == 0 and not plan.removed:
         print(f"{len(files)} files scanned, nothing changed.", file=sys.stderr)
         return EXIT_NO_RESULTS
 
+    skipped = f", {unreadable} unreadable" if unreadable else ""
     print(
         f"{len(plan.added)} added, {len(plan.modified)} modified, "
         f"{len(plan.removed)} removed "
-        f"({len(files)} scanned, {len(files) - touched} unchanged and never read)"
+        f"({len(files)} scanned, {len(files) - touched - unreadable} unchanged "
+        f"and never read{skipped})"
     )
     return EXIT_OK
 
@@ -115,7 +127,22 @@ def _run_serve(port: int) -> int:
         run_server(port)
     except KeyboardInterrupt:
         print("\nstopped.", file=sys.stderr)
+    except OSError as error:
+        print(f"error: cannot listen on port {port}: {error.strerror}",
+              file=sys.stderr)
+        return EXIT_BAD_ARGS
     return EXIT_OK
+
+
+def _port(value: str) -> int:
+    """An argparse type that rejects out-of-range ports before bind() does."""
+    try:
+        port = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid int value: {value!r}") from None
+    if not 0 <= port <= 65535:
+        raise argparse.ArgumentTypeError(f"port must be 0-65535, got {port}")
+    return port
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -150,7 +177,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     serve_command = subcommands.add_parser("serve", help="Web dashboard")
     serve_command.add_argument(
-        "--port", type=int, default=8000, help="Port to listen on (default: 8000)"
+        "--port", type=_port, default=8000, help="Port to listen on (default: 8000)"
     )
 
     return parser

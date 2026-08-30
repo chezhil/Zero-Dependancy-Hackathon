@@ -28,7 +28,11 @@ def classify(files: list[FileMeta]) -> SyncPlan:
     for path, mtime in disk_files.items():
         if path not in db_files:
             added.append(path)
-        elif mtime > db_files[path]:
+        elif mtime != db_files[path]:
+            # Compared with != rather than >. A file restored from a backup,
+            # a git checkout, or `cp -p` gets an mtime *older* than the one
+            # indexed; treating that as unchanged would leave the index
+            # serving text the file no longer contains.
             modified.append(path)
             
     for path in db_files:
