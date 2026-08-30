@@ -79,6 +79,65 @@ class TestRanking(unittest.TestCase):
         self.assertEqual(strict, {"adjacent.txt"})
         self.assertEqual(reversed_, set())
 
+    def _index_paths(self, *paths: str) -> None:
+        for path in paths:
+            sync.apply_added_or_modified(TokenizedDocument(
+                path, 1.0, "widget", [Token("widget", 0, 6)],
+            ))
+
+    def test_extension_filter_ignores_case(self) -> None:
+        self._index_paths("/p/Report.TXT", "/p/report.txt", "/p/other.md")
+
+        for spelling in (".txt", ".TXT", "txt", "TXT"):
+            with self.subTest(ext=spelling):
+                self.assertEqual(
+                    sorted(r.path for r in ranking.search("widget", ext=spelling)),
+                    ["/p/Report.TXT", "/p/report.txt"],
+                )
+
+    def test_path_filter_ignores_case_beyond_ascii(self) -> None:
+        """SQLite's own LIKE folds ASCII only; a registered casefold does not."""
+        self._index_paths("/p/ÖRDNER/a.md", "/p/ördner/b.md",
+                          "/p/ПРИВЕТ/c.md", "/p/привет/d.md")
+
+        for spelling in ("ördner", "ÖRDNER", "Ördner"):
+            with self.subTest(path=spelling):
+                self.assertEqual(
+                    sorted(r.path for r in ranking.search("widget", path=spelling)),
+                    ["/p/ÖRDNER/a.md", "/p/ördner/b.md"],
+                )
+        self.assertEqual(
+            sorted(r.path for r in ranking.search("widget", path="ПРИВЕТ")),
+            ["/p/ПРИВЕТ/c.md", "/p/привет/d.md"],
+        )
+
+    def test_casefold_unifies_the_german_sharp_s(self) -> None:
+        self._index_paths("/p/STRASSE/a.md", "/p/straße/b.md")
+
+        for spelling in ("strasse", "STRASSE", "straße"):
+            with self.subTest(path=spelling):
+                self.assertEqual(len(ranking.search("widget", path=spelling)), 2)
+
+    def test_case_folding_is_not_accent_folding(self) -> None:
+        """Deliberate: équipe and equipe are different words, not cases.
+
+        Greek makes this visible — uppercasing drops the accent, so Ελλάδα and
+        ΕΛΛΑΔΑ differ by more than case and correctly stay distinct.
+        """
+        self._index_paths("/p/Ελλάδα/a.md", "/p/ΕΛΛΑΔΑ/b.md")
+
+        self.assertEqual([r.path for r in ranking.search("widget", path="ΕΛΛΑΔΑ")],
+                         ["/p/ΕΛΛΑΔΑ/b.md"])
+        self.assertEqual([r.path for r in ranking.search("widget", path="ελλάδα")],
+                         ["/p/Ελλάδα/a.md"])
+
+    def test_case_folding_does_not_defeat_wildcard_escaping(self) -> None:
+        self._index_paths("/p/dir/a.md", "/p/other/b.md")
+
+        self.assertEqual(ranking.search("widget", path="%"), [])
+        self.assertEqual(ranking.search("widget", ext="%"), [])
+        self.assertEqual(ranking.search("widget", path="_ir"), [])
+
     def test_a_negative_limit_returns_nothing(self) -> None:
         """results[:-1] would drop the last hit rather than return none."""
         for index in range(3):

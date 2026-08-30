@@ -17,6 +17,7 @@ real substitutions do.
 | `whoosh` / `elasticsearch` | `sqlite3` + hand-rolled inverted index | `sqlite3` is used only for raw B-tree storage. The inverted index, TF-IDF ranking, phrase matching, and incremental delta sync are completely hand-rolled. |
 | `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
 | `numpy` / `scikit-learn` | `math` | Used `math.log` to implement log-smoothed TF-IDF scoring manually. |
+| SQLite's ICU extension | `sqlite3.Connection.create_function` + `str.casefold` | SQLite's built-in `LIKE` and `LOWER` fold ASCII only, so `ÖRDNER` would not match `ördner`. Registering Python's Unicode-aware casefold as a SQL function gives one rule for every alphabet without a compiled extension, and keeps the filter inside the query where the limit can still be applied after it. |
 | `pydantic` | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
 | `flask` / `fastapi` / `bottle` | `http.server.ThreadingHTTPServer` | Hand-rolled `do_GET` dispatch over two routes. A framework would bring a router, a WSGI layer, and a templating engine to serve one page and one JSON endpoint. |
 | `jinja2` | A single `static/index.html` with inline `<style>` and `<script>` | One page with no interpolated server state does not need a template engine, and it means no build step. |

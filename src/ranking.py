@@ -41,10 +41,14 @@ def _filter_clauses(
     clauses: list[str] = []
     params: list[str] = []
 
+    # Both sides are casefolded, so matching is case-insensitive for every
+    # alphabet rather than only for ASCII, which is all SQLite's own LIKE
+    # would give us. `--ext .PY` finding `Module.py` is what people expect,
+    # and the same rule then has to hold for `--path ÖRDNER`.
     if ext:
         suffix = ext if ext.startswith(".") else f".{ext}"
-        clauses.append("d.path LIKE ? ESCAPE '\\'")
-        params.append(f"%{_like_escape(suffix)}")
+        clauses.append("casefold(d.path) LIKE ? ESCAPE '\\'")
+        params.append(f"%{_like_escape(suffix.casefold())}")
 
     if path:
         # Documents are stored by resolved absolute path, so a bare "src"
@@ -53,8 +57,8 @@ def _filter_clauses(
         # because the leading slash has to be there literally.
         fragment = path.replace("\\", "/").strip("/")
         if fragment:
-            clauses.append("d.path LIKE ? ESCAPE '\\'")
-            params.append(f"%/{_like_escape(fragment)}%")
+            clauses.append("casefold(d.path) LIKE ? ESCAPE '\\'")
+            params.append(f"%/{_like_escape(fragment.casefold())}%")
 
     return clauses, params
 

@@ -42,6 +42,17 @@ CREATE INDEX IF NOT EXISTS idx_postings_term_id ON postings(term_id);
 """
 
 
+def _casefold(value: object) -> object:
+    """``str.casefold`` exposed to SQL, for case-insensitive path matching.
+
+    SQLite's own ``LIKE`` and ``LOWER`` fold ASCII only, so ``CAFÉ`` would not
+    match ``café`` and ``ÖRDNER`` would not match ``ördner``. Registering
+    Python's Unicode-aware casefold gives one rule for every alphabet without
+    reaching for the ICU extension, which is not part of the standard library.
+    """
+    return value.casefold() if isinstance(value, str) else value
+
+
 def connect(db_path: str) -> sqlite3.Connection:
     """Open a connection with foreign keys on, creating the schema if needed.
 
@@ -51,6 +62,9 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON;")
     conn.executescript(SCHEMA)
+    # Same input, same output, no side effects — telling SQLite so lets it
+    # cache and reorder calls.
+    conn.create_function("casefold", 1, _casefold, deterministic=True)
     return conn
 
 

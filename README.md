@@ -63,6 +63,14 @@ between the terms does break the phrase, which is the case that matters. The
 cost is that a phrase cannot require a specific stop word — there is no way to
 ask for `"state of the art"` but not `"state in an art"`.
 
+**Filters match without regard to case, but not to accents.** `--ext .PY`
+finds `Module.py`, and `--path ördner` finds `ÖRDNER/`, because both sides are
+casefolded with Python's Unicode-aware `str.casefold` rather than SQLite's
+ASCII-only `LIKE`. Accents are left alone deliberately — `equipe` and `équipe`
+are different words, not different cases of one. The visible consequence is
+Greek, where uppercasing drops accents: `Ελλάδα` and `ΕΛΛΑΔΑ` differ by more
+than case and stay distinct.
+
 **Snippets can go stale.** Only postings are stored, not document text, so
 `best_snippet` re-reads the file at search time. If the file changed since it
 was indexed, the excerpt may be misaligned or empty until the next `update`.
