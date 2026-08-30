@@ -23,19 +23,30 @@ def imported_modules(root: pathlib.Path) -> set[str]:
     return names
 
 
+#: This project's own package. Listing it among the imports would muddy the
+#: claim being made, so it is reported separately rather than silently dropped.
+FIRST_PARTY = {"src"}
+
+
 def main() -> int:
     root = pathlib.Path(__file__).resolve().parent.parent
     names = imported_modules(root)
-    external = sorted(n for n in names if n not in sys.stdlib_module_names and n != "src")
 
-    print(f"{len(names)} top-level modules imported:")
-    for name in sorted(names):
+    first_party = sorted(names & FIRST_PARTY)
+    stdlib = sorted(n for n in names - FIRST_PARTY if n in sys.stdlib_module_names)
+    external = sorted(n for n in names - FIRST_PARTY if n not in sys.stdlib_module_names)
+
+    print(f"{len(stdlib)} standard-library modules imported:")
+    for name in stdlib:
         print(f"  {name}")
+    if first_party:
+        print()
+        print(f"first-party packages: {', '.join(first_party)}")
     print()
     if external:
-        print(f"FAIL: not in the standard library: {', '.join(external)}")
+        print(f"FAIL: third-party imports found: {', '.join(external)}")
         return 1
-    print("PASS: every import resolves to the Python standard library.")
+    print("PASS: no import resolves outside the standard library.")
     return 0
 
 
