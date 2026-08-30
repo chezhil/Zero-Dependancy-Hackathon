@@ -1,44 +1,53 @@
+"""Person 3 — the JSON search endpoint behind ``GET /api/search``.
+
+Kept free of the socket so it can be unit-tested without binding a port:
+``server.py`` owns the listener and hands the raw query string here.
+"""
+
 import html
 import json
 from urllib.parse import parse_qs
 
-from . import ranking
-from . import snippets
-from .types import SearchResult
+from . import ranking, snippets
+
+#: Hits per response. The dashboard shows one page; the CLI is the tool for
+#: exhaustive listings.
+SEARCH_LIMIT = 10
+
+
+def _mark(window: str, spans: list[tuple[int, int]]) -> str:
+    """HTML-escape *window*, then wrap each matched span in ``<mark>``.
+
+    Escaping happens per segment and before any tag is added, so a file whose
+    own text contains ``<script>`` is neutralised while our deliberate markup
+    survives. Spans are merged first: two query terms can match overlapping
+    ranges, and a ``<mark>`` opening inside another one is invalid markup.
+    """
+    pieces: list[str] = []
+    cursor = 0
+    for start, end in snippets.merge_spans(spans):
+        start = max(cursor, min(start, len(window)))
+        end = max(start, min(end, len(window)))
+        pieces.append(html.escape(window[cursor:start]))
+        pieces.append(f"<mark>{html.escape(window[start:end])}</mark>")
+        cursor = end
+    pieces.append(html.escape(window[cursor:]))
+    return "".join(pieces)
 
 
 def handle_search(query_string: str) -> tuple[int, bytes]:
-    params = parse_qs(query_string)
-    q = params.get("q", [""])[0].strip()
-    
-    if not q:
-        error_json = json.dumps({"error": "Missing or empty q parameter"}).encode("utf-8")
-        return 400, error_json
-        
-    try:
-        results = ranking.search(q, limit=10)
-    except NotImplementedError:
-        results = [
-            SearchResult(
-                path="/fake/doc1.txt", 
-                score=3.7, 
-                match_positions=[(10, 15), (40, 45)]
-            )
-        ]
+    """Answer ``GET /api/search?q=...`` as ``(status_code, json_body)``."""
+    query = parse_qs(query_string).get("q", [""])[0].strip()
+    if not query:
+        error = json.dumps({"error": "Missing or empty q parameter"})
+        return 400, error.encode("utf-8")
 
-    output = []
-    for r in results:
-        try:
-            snippet_text = snippets.best_snippet(r.path, r.match_positions)
-        except NotImplementedError:
-            snippet_text = "fake snippet content for testing"
-            
-        snippet_html = f"<mark>{html.escape(snippet_text)}</mark>"
-        
-        output.append({
-            "path": r.path,
-            "score": r.score,
-            "snippet_html": snippet_html
+    payload = []
+    for result in ranking.search(query, limit=SEARCH_LIMIT):
+        window, spans = snippets.best_snippet(result.path, result.match_positions)
+        payload.append({
+            "path": result.path,
+            "score": result.score,
+            "snippet_html": _mark(window, spans),
         })
-        
-    return 200, json.dumps(output).encode("utf-8")
+    return 200, json.dumps(payload).encode("utf-8")

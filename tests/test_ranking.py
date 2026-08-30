@@ -14,14 +14,11 @@ class TestRanking(unittest.TestCase):
         conn = db.connect(self.temp_db.name)
         conn.close()
         
-        self.original_sync_db = sync.DB_PATH
-        self.original_rank_db = ranking.DB_PATH
-        sync.DB_PATH = self.temp_db.name
-        ranking.DB_PATH = self.temp_db.name
+        self.original_db_path = db.DB_PATH
+        db.DB_PATH = self.temp_db.name
 
     def tearDown(self) -> None:
-        sync.DB_PATH = self.original_sync_db
-        ranking.DB_PATH = self.original_rank_db
+        db.DB_PATH = self.original_db_path
         os.unlink(self.temp_db.name)
 
     def test_rare_terms_outweigh_common_ones(self) -> None:

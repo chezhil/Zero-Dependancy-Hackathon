@@ -3,9 +3,24 @@
 The "which snippet" decision lives here once. The CLI wraps the returned
 spans in ANSI escapes and the web API wraps them in ``<mark>``; neither
 re-decides the window.
-
-STUB: signature is frozen by the Section 1 contract sync.
 """
+
+
+def merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Sort and coalesce overlapping spans.
+
+    A document can match several query terms whose offsets overlap. Both
+    output layers need them disjoint before wrapping — ANSI escapes and
+    ``<mark>`` tags both break if a highlight opens inside another one.
+    """
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start <= merged[-1][1]:
+            previous_start, previous_end = merged[-1]
+            merged[-1] = (previous_start, max(previous_end, end))
+        else:
+            merged.append((start, end))
+    return merged
 
 def best_snippet(
     path: str, match_positions: list[tuple[int, int]]

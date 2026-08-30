@@ -1,76 +1,139 @@
-"""Person 3 — unittest cases for the JSON search endpoint."""
+"""Person 3 — unittest cases for the JSON search endpoint.
 
-import unittest
-import urllib.request
-import urllib.error
-import threading
+These run against a real index rather than an empty one. An earlier version
+queried a term no document contained, so the result loop never executed and
+every assertion sat behind ``if len(data) > 0``; a crash in the snippet path
+shipped green. Every test here now asserts on a hit that must exist.
+"""
+
 import json
-import time
 import socket
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from src import server
+from src import db, server, sync, tokenizer
 
 
 class TestApi(unittest.TestCase):
     @classmethod
-    def setUpClass(cls):
-        # Bind to a random free port
-        cls.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        cls.sock.bind(('127.0.0.1', 0))
-        cls.port = cls.sock.getsockname()[1]
-        cls.sock.close()
+    def setUpClass(cls) -> None:
+        cls._tmp = tempfile.TemporaryDirectory()
+        root = Path(cls._tmp.name)
 
-        cls.server_thread = threading.Thread(target=server.run_server, args=(cls.port,), daemon=True)
-        cls.server_thread.start()
-        time.sleep(0.5)  # Wait for server to start
+        cls._original_db_path = db.DB_PATH
+        db.DB_PATH = str(root / "test-index.db")
 
-    def get_url(self, path):
-        return f"http://127.0.0.1:{self.port}{path}"
+        # A corpus small enough to reason about: "quantum" is rare, "index"
+        # is common, and one document carries markup that must be escaped.
+        (root / "rare.txt").write_text(
+            "The quantum index stores a quantum posting list.", encoding="utf-8"
+        )
+        (root / "common.txt").write_text(
+            "This index is an ordinary index of documents.", encoding="utf-8"
+        )
+        (root / "markup.txt").write_text(
+            "A quantum <script>alert(1)</script> injection attempt.", encoding="utf-8"
+        )
+        for path in sorted(root.glob("*.txt")):
+            sync.apply_added_or_modified(tokenizer.tokenize(str(path)))
+
+        cls.port = cls._free_port()
+        threading.Thread(
+            target=server.run_server, args=(cls.port,), daemon=True
+        ).start()
+        cls._wait_for_port(cls.port)
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        db.DB_PATH = cls._original_db_path
+        cls._tmp.cleanup()
+
+    @staticmethod
+    def _free_port() -> int:
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            return sock.getsockname()[1]
+
+    @staticmethod
+    def _wait_for_port(port: int, timeout: float = 5.0) -> None:
+        """Poll until the listener accepts, rather than sleeping and hoping."""
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.1).close()
+                return
+            except OSError:
+                time.sleep(0.02)
+        raise AssertionError(f"server did not come up on port {port}")
+
+    def get(self, path: str) -> tuple[int, bytes]:
+        url = f"http://127.0.0.1:{self.port}{path}"
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as error:
+            return error.code, error.read()
 
     def test_search_returns_json_with_marked_snippets(self) -> None:
-        url = self.get_url("/api/search?q=foo")
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req) as response:
-            self.assertEqual(response.status, 200)
-            data = json.loads(response.read().decode('utf-8'))
-            self.assertIsInstance(data, list)
-            if len(data) > 0:
-                self.assertIn("path", data[0])
-                self.assertIn("score", data[0])
-                self.assertIn("snippet_html", data[0])
+        status, body = self.get("/api/search?q=quantum")
+        data = json.loads(body)
+
+        self.assertEqual(status, 200)
+        self.assertGreater(len(data), 0, "the corpus contains 'quantum'")
+        for hit in data:
+            self.assertIn("path", hit)
+            self.assertIn("score", hit)
+            self.assertIn("<mark>", hit["snippet_html"])
+        # The match itself is marked, not the whole snippet.
+        self.assertIn("<mark>quantum</mark>", data[0]["snippet_html"].lower())
+
+    def test_snippet_html_escapes_document_markup(self) -> None:
+        _, body = self.get("/api/search?q=injection")
+        snippet = json.loads(body)[0]["snippet_html"]
+
+        self.assertIn("&lt;script&gt;", snippet)
+        self.assertNotIn("<script>", snippet)
+
+    def test_rare_term_outranks_common_one(self) -> None:
+        _, body = self.get("/api/search?q=quantum")
+        top = json.loads(body)[0]
+
+        self.assertTrue(top["path"].endswith("rare.txt"))
+        self.assertGreater(top["score"], 0)
 
     def test_search_missing_q_returns_400(self) -> None:
-        url = self.get_url("/api/search")
-        try:
-            urllib.request.urlopen(url)
-            self.fail("Expected HTTPError 400")
-        except urllib.error.HTTPError as e:
-            self.assertEqual(e.code, 400)
-            data = json.loads(e.read().decode('utf-8'))
-            self.assertIn("error", data)
+        status, body = self.get("/api/search")
+
+        self.assertEqual(status, 400)
+        self.assertIn("error", json.loads(body))
+
+    def test_unknown_route_404s(self) -> None:
+        self.assertEqual(self.get("/nope")[0], 404)
+
+    def test_dashboard_is_served(self) -> None:
+        status, body = self.get("/")
+
+        self.assertEqual(status, 200)
+        self.assertIn(b"<input", body)
 
     def test_concurrent_connections(self) -> None:
-        url = self.get_url("/api/search?q=concurrent")
-        success_count = 0
-        lock = threading.Lock()
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            responses = [
+                future.result()
+                for future in [
+                    pool.submit(self.get, "/api/search?q=quantum") for _ in range(10)
+                ]
+            ]
 
-        def fetch():
-            nonlocal success_count
-            try:
-                with urllib.request.urlopen(url) as response:
-                    if response.status == 200:
-                        with lock:
-                            success_count += 1
-            except Exception:
-                pass
-
-        threads = [threading.Thread(target=fetch) for _ in range(10)]
-        for t in threads:
-            t.start()
-        for t in threads:
-            t.join()
-
-        self.assertEqual(success_count, 10, "All 10 concurrent requests should succeed")
+        self.assertEqual([status for status, _ in responses], [200] * 10)
+        for _, body in responses:
+            self.assertGreater(len(json.loads(body)), 0)
 
 
 if __name__ == "__main__":

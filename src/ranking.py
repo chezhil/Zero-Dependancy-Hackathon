@@ -5,30 +5,16 @@
 |D| is the total number of indexed documents, DF_t the number containing term
 t, and TF_t,d the raw term frequency in document d.
 
-STUB: signature is frozen by the Section 1 contract sync.
+The query goes through ``tokenizer.tokenize_text`` — the same function that
+produced the indexed terms. A second copy of those rules here would silently
+diverge the moment either stop-word list was edited.
 """
 
-import math
 import json
-import re
-from .types import SearchResult, Token
+import math
 from . import db
-
-DB_PATH = "index.db"
-
-def tokenize_text(text: str) -> list[Token]:
-    stop_words = {"the", "a", "an", "and", "or", "but", "is", "are", "was", "were", 
-                  "in", "on", "at", "to", "for", "of", "with", "by", "from", "as", 
-                  "that", "this", "it", "be", "have", "has", "had", "not"}
-    text = text.lower()
-    tokens = []
-    for match in re.finditer(r'\b[a-z0-9_]+\b', text):
-        term = match.group()
-        if term not in stop_words:
-            tokens.append(Token(term=term, start=match.start(), end=match.end()))
-    return tokens
-
-# No import from .tokenizer yet, we use the local one for now.
+from .tokenizer import tokenize_text
+from .types import SearchResult
 
 def search(query: str, limit: int = 20) -> list[SearchResult]:
     """Rank indexed documents against *query*, best first.
@@ -42,7 +28,7 @@ def search(query: str, limit: int = 20) -> list[SearchResult]:
     if not query_terms:
         return []
         
-    conn = db.connect(DB_PATH)
+    conn = db.connect(db.DB_PATH)
     try:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM documents")

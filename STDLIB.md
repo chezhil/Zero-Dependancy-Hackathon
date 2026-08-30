@@ -17,7 +17,11 @@ real substitutions do.
 | `SQLAlchemy` / `peewee` | raw `sqlite3` driver | Used the standard library `sqlite3` with parameterized queries and explicit `with conn:` transactions instead of an ORM. |
 | `numpy` / `scikit-learn` | `math` | Used `math.log` to implement log-smoothed TF-IDF scoring manually. |
 | `pydantic` | `dataclasses` | We rely purely on `dataclasses` from the stdlib in `src/types.py` for shared contracts. |
-| _(Person 3)_ | | |
+| `flask` / `fastapi` / `bottle` | `http.server.ThreadingHTTPServer` | Hand-rolled `do_GET` dispatch over two routes. A framework would bring a router, a WSGI layer, and a templating engine to serve one page and one JSON endpoint. |
+| `jinja2` | A single `static/index.html` with inline `<style>` and `<script>` | One page with no interpolated server state does not need a template engine, and it means no build step. |
+| `requests` | `urllib.request` | The only HTTP client we need is in the test suite; `urlopen` plus `HTTPError` covers status codes and bodies. |
+| `bleach` / `markupsafe` | `html.escape` | Snippets are escaped per segment before our `<mark>` tags are added, so document text cannot break out of the markup. |
+| `werkzeug` query parsing | `urllib.parse.parse_qs` / `urlparse` | Splitting a path from its query string and pulling `q` out is two stdlib calls. |
 
 ## Storage: why `sqlite3` is not the trick
 
@@ -27,12 +31,17 @@ else. The inverted index, the delta sync, the TF-IDF math, and the snippet
 selection are all hand-rolled here — everything about *how search works* is
 our code.
 
-## Web layer: thread safety
+## Web layer: concurrency and thread safety
 
-_TODO (Person 3): state the choice — a fresh `sqlite3` connection per request
-thread (recommended; the web layer only reads), or one shared connection with
-`check_same_thread=False` behind a `threading.Lock`._
+`ThreadingHTTPServer` gives every request its own thread. The web layer only
+ever reads, and the read path (`ranking.search`) opens its own short-lived
+`sqlite3` connection per call, so a connection is never shared across threads
+and no `threading.Lock` is needed. The alternative — one shared connection with
+`check_same_thread=False` behind a lock — would serialise reads for no benefit.
 
+`http.server` is documented as not for production use, and we are not claiming
+otherwise. It serves a local index to one person on their own machine, which is
+the whole scope of this tool.
 
 ## Ingestion: why the crawler never opens a file
 
@@ -56,5 +65,3 @@ We match `\b[A-Za-z0-9_]+\b` against the text as read and lowercase only the
 matched run, which is always ASCII and therefore always the same length.
 Behaviour is otherwise identical, Unicode word boundaries included.
 
-## Web Server Choices
-The web server uses `http.server.ThreadingHTTPServer` which is documented as "not for production", but fulfills the zero-dependency requirement for this hackathon while correctly handling concurrent requests. For database thread-safety, since this layer only ever performs reads, the simplest and safest approach is used: opening a fresh SQLite connection per request thread.

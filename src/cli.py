@@ -10,10 +10,10 @@ import os
 import sys
 from pathlib import Path
 
-from . import crawler, tokenizer
+from . import crawler, db, tokenizer
 from .ranking import search as rank_search
 from .server import run_server
-from .snippets import best_snippet
+from .snippets import best_snippet, merge_spans
 from .sync import apply_added_or_modified, apply_removed, classify
 
 EXIT_OK = 0
@@ -31,18 +31,6 @@ def _use_color() -> bool:
     return sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
 
-def _merge_spans(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Sort and coalesce overlapping spans so highlights never nest."""
-    merged: list[tuple[int, int]] = []
-    for start, end in sorted(spans):
-        if merged and start <= merged[-1][1]:
-            previous_start, previous_end = merged[-1]
-            merged[-1] = (previous_start, max(previous_end, end))
-        else:
-            merged.append((start, end))
-    return merged
-
-
 def _highlight(text: str, spans: list[tuple[int, int]], color: bool) -> str:
     """Render a snippet on one line, wrapping *spans* in ANSI escapes.
 
@@ -56,7 +44,7 @@ def _highlight(text: str, spans: list[tuple[int, int]], color: bool) -> str:
 
     pieces: list[str] = []
     cursor = 0
-    for start, end in _merge_spans(spans):
+    for start, end in merge_spans(spans):
         start = max(cursor, min(start, len(flat)))
         end = max(start, min(end, len(flat)))
         pieces.append(flat[cursor:start])
@@ -68,10 +56,12 @@ def _highlight(text: str, spans: list[tuple[int, int]], color: bool) -> str:
     return "".join(pieces)
 
 
-def _run_sync(directory: Path) -> int:
+def _run_sync(directory: Path, *, rebuild: bool) -> int:
     """Walk *directory*, ask sync what changed, and index only that.
 
-    ``index`` and ``update`` both land here. The walk collects nothing but
+    ``index`` passes ``rebuild=True`` and empties the index first, so it means
+    "from scratch" as documented; ``update`` is the incremental path. The walk
+    collects nothing but
     paths and mtimes; ``tokenizer.tokenize`` is called only for the paths
     ``classify`` returned as added or modified, so an unchanged file is never
     opened at all. That is the property the two-phase contract exists for.
@@ -79,6 +69,9 @@ def _run_sync(directory: Path) -> int:
     if not directory.is_dir():
         print(f"error: not a directory: {directory}", file=sys.stderr)
         return EXIT_BAD_ARGS
+
+    if rebuild:
+        db.reset()
 
     files = crawler.walk(directory)
     plan = classify(files)
@@ -168,7 +161,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
     if args.command in ("index", "update"):
-        return _run_sync(args.directory)
+        return _run_sync(args.directory, rebuild=args.command == "index")
     if args.command == "search":
         return _run_search(args.query)
     return _run_serve(args.port)

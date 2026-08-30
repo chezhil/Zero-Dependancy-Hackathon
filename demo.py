@@ -1,10 +1,9 @@
 import os
 from src.types import TokenizedDocument, Token
-from src import sync, ranking, snippets, db
+from src import db, ranking, snippets, sync, tokenizer
 
 # Setup temporary DB
-sync.DB_PATH = "demo.db"
-ranking.DB_PATH = "demo.db"
+db.DB_PATH = "demo.db"
 if os.path.exists("demo.db"):
     os.remove("demo.db")
 
@@ -25,8 +24,7 @@ for name, text in files_content.items():
 
 # Tokenize and index
 for name, text in files_content.items():
-    # Use ranking's tokenizer for simplicity
-    tokens = ranking.tokenize_text(text)
+    tokens = tokenizer.tokenize_text(text)
     doc = TokenizedDocument(
         path=name,
         mtime=os.path.getmtime(name),

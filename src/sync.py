@@ -1,13 +1,9 @@
 """Person 2 — incremental sync: what changed, and applying the delta.
-
-STUB: signatures are frozen by the Section 1 contract sync.
 """
 
 import json
 from .types import FileMeta, SyncPlan, TokenizedDocument
 from . import db
-
-DB_PATH = "index.db"
 
 def classify(files: list[FileMeta]) -> SyncPlan:
     """Diff the on-disk walk against the ``documents`` table by path + mtime.
@@ -15,7 +11,7 @@ def classify(files: list[FileMeta]) -> SyncPlan:
     Reads no file content — that is the whole point of taking ``FileMeta``
     rather than ``TokenizedDocument`` here.
     """
-    conn = db.connect(DB_PATH)
+    conn = db.connect(db.DB_PATH)
     try:
         cursor = conn.cursor()
         cursor.execute("SELECT path, mtime FROM documents")
@@ -44,7 +40,7 @@ def classify(files: list[FileMeta]) -> SyncPlan:
 
 def apply_added_or_modified(doc: TokenizedDocument) -> None:
     """Insert-or-replace the document row, then replace all of its postings."""
-    conn = db.connect(DB_PATH)
+    conn = db.connect(db.DB_PATH)
     try:
         with conn:
             # Upsert the documents row
@@ -85,7 +81,7 @@ def apply_added_or_modified(doc: TokenizedDocument) -> None:
 
 def apply_removed(path: str) -> None:
     """Delete the document row; its postings cascade."""
-    conn = db.connect(DB_PATH)
+    conn = db.connect(db.DB_PATH)
     try:
         with conn:
             conn.execute("DELETE FROM documents WHERE path = ?", (path,))

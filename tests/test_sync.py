@@ -1,4 +1,4 @@
-"""Person 2 — unittest cases for classify / apply_*. STUB."""
+"""Person 2 — unittest cases for classify / apply_*."""
 
 import unittest
 import tempfile
@@ -15,16 +15,16 @@ class TestSync(unittest.TestCase):
         conn = db.connect(self.temp_db.name)
         conn.close()
         
-        self.original_db_path = sync.DB_PATH
-        sync.DB_PATH = self.temp_db.name
+        self.original_db_path = db.DB_PATH
+        db.DB_PATH = self.temp_db.name
 
     def tearDown(self) -> None:
-        sync.DB_PATH = self.original_db_path
+        db.DB_PATH = self.original_db_path
         os.unlink(self.temp_db.name)
 
     def test_classify(self):
         # Insert a doc in DB
-        conn = db.connect(sync.DB_PATH)
+        conn = db.connect(db.DB_PATH)
         conn.execute("INSERT INTO documents (path, mtime, token_count) VALUES ('doc1.txt', 100.0, 5)")
         conn.execute("INSERT INTO documents (path, mtime, token_count) VALUES ('doc2.txt', 100.0, 5)")
         conn.commit()
@@ -45,7 +45,7 @@ class TestSync(unittest.TestCase):
 
     def test_unchanged_files_are_not_reread(self) -> None:
         # Same setup as test_classify but complete assertions
-        conn = db.connect(sync.DB_PATH)
+        conn = db.connect(db.DB_PATH)
         conn.execute("INSERT INTO documents (path, mtime, token_count) VALUES ('doc1.txt', 100.0, 5)")
         conn.execute("INSERT INTO documents (path, mtime, token_count) VALUES ('doc2.txt', 100.0, 5)")
         conn.commit()
@@ -62,7 +62,7 @@ class TestSync(unittest.TestCase):
         self.assertEqual(plan.modified, ['doc2.txt'])
         self.assertEqual(plan.removed, [])
         # Let's add a removed one
-        conn = db.connect(sync.DB_PATH)
+        conn = db.connect(db.DB_PATH)
         conn.execute("INSERT INTO documents (path, mtime, token_count) VALUES ('doc_removed.txt', 100.0, 5)")
         conn.commit()
         conn.close()
@@ -82,7 +82,7 @@ class TestSync(unittest.TestCase):
         )
         sync.apply_added_or_modified(doc)
         
-        conn = db.connect(sync.DB_PATH)
+        conn = db.connect(db.DB_PATH)
         cursor = conn.execute("SELECT path, mtime, token_count FROM documents")
         rows = cursor.fetchall()
         self.assertEqual(len(rows), 1)
@@ -123,7 +123,7 @@ class TestSync(unittest.TestCase):
         )
         sync.apply_added_or_modified(doc2)
         
-        conn = db.connect(sync.DB_PATH)
+        conn = db.connect(db.DB_PATH)
         # Should only have one posting now
         cursor = conn.execute("SELECT * FROM postings")
         self.assertEqual(len(cursor.fetchall()), 1)
