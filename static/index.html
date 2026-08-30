@@ -1,11 +1,93 @@
-<!doctype html>
-<meta charset="utf-8">
-<title>Local Search</title>
-<!--
-  Person 3. One self-contained file: inline <style>, inline <script>, no
-  framework and no build step. Search box + results list, hitting
-  fetch('/api/search?q=' + encodeURIComponent(q)).
-  STUB — layout and script land in Phase 2.
--->
-<h1>Local Search</h1>
-<p>Not implemented yet.</p>
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Search Engine</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            margin: 2rem auto;
+            max-width: 800px;
+        }
+        #search-input {
+            width: 100%;
+            padding: 0.5rem;
+            font-size: 1.2rem;
+            margin-bottom: 1rem;
+        }
+        .result-item {
+            margin-bottom: 1rem;
+            padding: 1rem;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .result-path {
+            font-weight: bold;
+            margin-bottom: 0.5rem;
+            color: #0366d6;
+        }
+        .result-score {
+            font-size: 0.9em;
+            color: #666;
+            margin-bottom: 0.5rem;
+        }
+        mark {
+            background-color: #fff3cd;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <input type="text" id="search-input" placeholder="Search..." autocomplete="off">
+    <div id="results"></div>
+
+    <script>
+        const input = document.getElementById('search-input');
+        const resultsDiv = document.getElementById('results');
+        let debounceTimer;
+
+        input.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(() => {
+                performSearch(input.value);
+            }, 250);
+        });
+
+        async function performSearch(query) {
+            if (!query.trim()) {
+                resultsDiv.innerHTML = '';
+                return;
+            }
+            try {
+                const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+                if (!response.ok) {
+                    const error = await response.json();
+                    resultsDiv.innerHTML = `<p style="color:red">Error: ${error.error}</p>`;
+                    return;
+                }
+                const data = await response.json();
+                
+                if (data.length === 0) {
+                    resultsDiv.innerHTML = '<p>No results found.</p>';
+                    return;
+                }
+                
+                let html = '';
+                for (const item of data) {
+                    html += `
+                        <div class="result-item">
+                            <div class="result-path">${item.path}</div>
+                            <div class="result-score">Score: ${item.score.toFixed(4)}</div>
+                            <div class="result-snippet">${item.snippet_html}</div>
+                        </div>
+                    `;
+                }
+                resultsDiv.innerHTML = html;
+            } catch (err) {
+                resultsDiv.innerHTML = `<p style="color:red">Network Error</p>`;
+            }
+        }
+    </script>
+</body>
+</html>

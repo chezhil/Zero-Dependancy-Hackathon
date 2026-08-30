@@ -1,12 +1,76 @@
-"""Person 3 — unittest cases for the JSON search endpoint. STUB."""
+"""Person 3 — unittest cases for the JSON search endpoint."""
 
 import unittest
+import urllib.request
+import urllib.error
+import threading
+import json
+import time
+import socket
+
+from src import server
 
 
 class TestApi(unittest.TestCase):
-    @unittest.skip("Phase 2 — api not implemented yet")
+    @classmethod
+    def setUpClass(cls):
+        # Bind to a random free port
+        cls.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        cls.sock.bind(('127.0.0.1', 0))
+        cls.port = cls.sock.getsockname()[1]
+        cls.sock.close()
+
+        cls.server_thread = threading.Thread(target=server.run_server, args=(cls.port,), daemon=True)
+        cls.server_thread.start()
+        time.sleep(0.5)  # Wait for server to start
+
+    def get_url(self, path):
+        return f"http://127.0.0.1:{self.port}{path}"
+
     def test_search_returns_json_with_marked_snippets(self) -> None:
-        raise NotImplementedError
+        url = self.get_url("/api/search?q=foo")
+        req = urllib.request.Request(url)
+        with urllib.request.urlopen(req) as response:
+            self.assertEqual(response.status, 200)
+            data = json.loads(response.read().decode('utf-8'))
+            self.assertIsInstance(data, list)
+            if len(data) > 0:
+                self.assertIn("path", data[0])
+                self.assertIn("score", data[0])
+                self.assertIn("snippet_html", data[0])
+
+    def test_search_missing_q_returns_400(self) -> None:
+        url = self.get_url("/api/search")
+        try:
+            urllib.request.urlopen(url)
+            self.fail("Expected HTTPError 400")
+        except urllib.error.HTTPError as e:
+            self.assertEqual(e.code, 400)
+            data = json.loads(e.read().decode('utf-8'))
+            self.assertIn("error", data)
+
+    def test_concurrent_connections(self) -> None:
+        url = self.get_url("/api/search?q=concurrent")
+        success_count = 0
+        lock = threading.Lock()
+
+        def fetch():
+            nonlocal success_count
+            try:
+                with urllib.request.urlopen(url) as response:
+                    if response.status == 200:
+                        with lock:
+                            success_count += 1
+            except Exception:
+                pass
+
+        threads = [threading.Thread(target=fetch) for _ in range(10)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+        self.assertEqual(success_count, 10, "All 10 concurrent requests should succeed")
 
 
 if __name__ == "__main__":

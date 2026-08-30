@@ -23,3 +23,6 @@ our code.
 _TODO (Person 3): state the choice — a fresh `sqlite3` connection per request
 thread (recommended; the web layer only reads), or one shared connection with
 `check_same_thread=False` behind a `threading.Lock`._
+
+## Web Server Choices
+The web server uses `http.server.ThreadingHTTPServer` which is documented as "not for production", but fulfills the zero-dependency requirement for this hackathon while correctly handling concurrent requests. For database thread-safety, since this layer only ever performs reads, the simplest and safest approach is used: opening a fresh SQLite connection per request thread.
