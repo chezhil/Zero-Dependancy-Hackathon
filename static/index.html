@@ -1,168 +1,296 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
-    <title>Search Engine</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Local Search</title>
     <style>
-        body {
-            font-family: sans-serif;
-            margin: 2rem auto;
-            max-width: 800px;
-            background: #ffffff;
-            color: #111111;
+        /* One file, no CDN, no framework, no build step. Colours are declared
+           for both schemes: with none set, a dark-mode browser supplies a dark
+           canvas while the text stays light-mode and becomes unreadable. */
+        :root {
+            --bg: #ffffff;
+            --surface: #ffffff;
+            --border: #e2e5e9;
+            --text: #16191d;
+            --muted: #6b7280;
+            --accent: #1a56b8;
+            --mark-bg: #fff2a8;
+            --mark-text: #16191d;
+            --shadow: 0 1px 2px rgba(0, 0, 0, .05);
         }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #14171a;
+                --surface: #1c2024;
+                --border: #2c3238;
+                --text: #e6e8ea;
+                --muted: #9aa3ad;
+                --accent: #7fb0ff;
+                --mark-bg: #6b5a12;
+                --mark-text: #fff6cc;
+                --shadow: none;
+            }
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            padding: 2.5rem 1.25rem 4rem;
+            background: var(--bg);
+            color: var(--text);
+            font: 15px/1.55 ui-sans-serif, system-ui, -apple-system,
+                  "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-font-smoothing: antialiased;
+        }
+        main { max-width: 780px; margin: 0 auto; }
+
+        header { margin-bottom: 1.5rem; }
+        h1 {
+            margin: 0 0 .2rem;
+            font-size: 1.15rem;
+            font-weight: 600;
+            letter-spacing: -.01em;
+        }
+        .tagline { margin: 0; color: var(--muted); font-size: .85rem; }
+
         #search-input {
             width: 100%;
-            box-sizing: border-box;
-            background: #ffffff;
-            color: #111111;
-            padding: 0.5rem;
-            font-size: 1.2rem;
-            margin-bottom: 0.5rem;
+            padding: .7rem .9rem;
+            font-size: 1.05rem;
+            font-family: inherit;
+            color: var(--text);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            box-shadow: var(--shadow);
         }
-        .filters {
-            display: flex;
-            gap: 0.75rem;
-            margin-bottom: 1rem;
+        #search-input:focus {
+            outline: none;
+            border-color: var(--accent);
+            box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
         }
+
+        .filters { display: flex; gap: .6rem; margin-top: .6rem; }
         .filters input {
-            padding: 0.4rem;
-            font-size: 0.95rem;
             flex: 1;
-            background: #ffffff;
-            color: #111111;
+            min-width: 0;
+            padding: .45rem .6rem;
+            font-size: .85rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: var(--text);
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 6px;
         }
-        .filters label {
-            font-size: 0.85rem;
-            color: #555;
+        .filters input:focus { outline: none; border-color: var(--accent); }
+
+        .status {
+            margin: 1.25rem 0 .75rem;
+            color: var(--muted);
+            font-size: .8rem;
+            min-height: 1.2em;
         }
-        .filter-group {
+
+        .result {
+            padding: .85rem 0;
+            border-top: 1px solid var(--border);
+        }
+        .result:last-child { border-bottom: 1px solid var(--border); }
+
+        .result-head {
             display: flex;
-            flex-direction: column;
-            gap: 0.2rem;
-            flex: 1;
+            align-items: baseline;
+            gap: .6rem;
         }
-        .result-item {
-            margin-bottom: 1rem;
-            padding: 1rem;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-        }
-        .result-path {
-            font-weight: bold;
-            margin-bottom: 0.5rem;
-            color: #0366d6;
+        .result-name {
+            font-weight: 600;
+            color: var(--accent);
+            overflow-wrap: anywhere;
         }
         .result-score {
-            font-size: 0.9em;
-            color: #666;
-            margin-bottom: 0.5rem;
+            margin-left: auto;
+            flex: none;
+            font-size: .72rem;
+            font-variant-numeric: tabular-nums;
+            color: var(--muted);
+            padding: .1rem .4rem;
+            border: 1px solid var(--border);
+            border-radius: 999px;
+        }
+        .result-path {
+            margin-top: .1rem;
+            font-size: .75rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            color: var(--muted);
+            overflow-wrap: anywhere;
+        }
+        .result-snippet {
+            margin-top: .4rem;
+            font-size: .88rem;
+            color: var(--text);
+            overflow-wrap: anywhere;
         }
         mark {
-            background-color: #fff3cd;
-            font-weight: bold;
+            background: var(--mark-bg);
+            color: var(--mark-text);
+            border-radius: 2px;
+            padding: 0 .1em;
+            font-weight: 600;
+        }
+
+        .hint {
+            margin-top: 2.5rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid var(--border);
+            color: var(--muted);
+            font-size: .8rem;
+        }
+        .hint code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            padding: .05rem .3rem;
+        }
+        .hint p { margin: .35rem 0; }
+        .error { color: #d13438; }
+
+        /* Two filter boxes side by side leave no room for their placeholders
+           on a phone. */
+        @media (max-width: 520px) {
+            body { padding: 1.5rem 1rem 3rem; }
+            .filters { flex-direction: column; gap: .4rem; }
         }
     </style>
 </head>
 <body>
+<main>
+    <header>
+        <h1>Local Search</h1>
+        <p class="tagline">Offline full-text search over an indexed folder.</p>
+    </header>
 
-    <input type="text" id="search-input" placeholder="Search... (wrap in &quot;quotes&quot; for an exact phrase)" autocomplete="off">
+    <input type="text" id="search-input" autocomplete="off" autofocus
+           placeholder="Search&hellip;  (wrap in &quot;quotes&quot; for an exact phrase)">
 
     <div class="filters">
-        <div class="filter-group">
-            <label for="ext-filter">Extension filter (e.g. .py)</label>
-            <input type="text" id="ext-filter" placeholder="--ext .py" autocomplete="off">
-        </div>
-        <div class="filter-group">
-            <label for="path-filter">Path filter (e.g. src/)</label>
-            <input type="text" id="path-filter" placeholder="--path src/" autocomplete="off">
-        </div>
+        <input type="text" id="ext-filter" autocomplete="off" aria-label="Extension filter"
+               placeholder="extension, e.g. .py">
+        <input type="text" id="path-filter" autocomplete="off" aria-label="Path filter"
+               placeholder="directory, e.g. src">
     </div>
 
+    <p class="status" id="status"></p>
     <div id="results"></div>
 
-    <script>
-        const searchInput = document.getElementById('search-input');
-        const extInput    = document.getElementById('ext-filter');
-        const pathInput   = document.getElementById('path-filter');
-        const resultsDiv  = document.getElementById('results');
-        let debounceTimer;
+    <div class="hint">
+        <p><code>delta sync</code> finds files containing both words anywhere.</p>
+        <p><code>"delta sync"</code> requires them adjacent, in that order.</p>
+    </div>
+</main>
 
-        function showMessage(text, isError) {
-            const p = document.createElement('p');
-            if (isError) p.style.color = 'red';
-            p.textContent = text;
-            resultsDiv.replaceChildren(p);
+<script>
+    const searchInput = document.getElementById('search-input');
+    const extInput    = document.getElementById('ext-filter');
+    const pathInput   = document.getElementById('path-filter');
+    const resultsDiv  = document.getElementById('results');
+    const statusLine  = document.getElementById('status');
+    let debounceTimer;
+    let latest = 0;
+
+    function setStatus(text, isError) {
+        statusLine.textContent = text;
+        statusLine.classList.toggle('error', Boolean(isError));
+    }
+
+    function onInputChange() {
+        clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => performSearch(searchInput.value), 250);
+    }
+
+    for (const field of [searchInput, extInput, pathInput]) {
+        field.addEventListener('input', onInputChange);
+    }
+
+    async function performSearch(query) {
+        if (!query.trim()) {
+            resultsDiv.replaceChildren();
+            setStatus('');
+            return;
         }
 
-        function onInputChange() {
-            clearTimeout(debounceTimer);
-            debounceTimer = setTimeout(() => {
-                performSearch(searchInput.value);
-            }, 250);
-        }
+        let url = `/api/search?q=${encodeURIComponent(query)}`;
+        const ext = extInput.value.trim();
+        if (ext) url += `&ext=${encodeURIComponent(ext)}`;
+        const pathFilter = pathInput.value.trim();
+        if (pathFilter) url += `&path=${encodeURIComponent(pathFilter)}`;
 
-        searchInput.addEventListener('input', onInputChange);
-        extInput.addEventListener('input', onInputChange);
-        pathInput.addEventListener('input', onInputChange);
+        const ticket = ++latest;
+        const started = performance.now();
+        try {
+            const response = await fetch(url);
+            // A slow earlier request must not overwrite a newer answer.
+            if (ticket !== latest) return;
 
-        async function performSearch(query) {
-            if (!query.trim()) {
+            if (!response.ok) {
+                const error = await response.json();
                 resultsDiv.replaceChildren();
+                setStatus(error.error, true);
                 return;
             }
 
-            let url = `/api/search?q=${encodeURIComponent(query)}`;
+            const data = await response.json();
+            if (ticket !== latest) return;
 
-            const ext = extInput.value.trim();
-            if (ext) url += `&ext=${encodeURIComponent(ext)}`;
-
-            const pathFilter = pathInput.value.trim();
-            if (pathFilter) url += `&path=${encodeURIComponent(pathFilter)}`;
-
-            try {
-                const response = await fetch(url);
-                if (!response.ok) {
-                    const error = await response.json();
-                    showMessage(`Error: ${error.error}`, true);
-                    return;
-                }
-                const data = await response.json();
-
-                if (data.length === 0) {
-                    showMessage('No results found.');
-                    return;
-                }
-
-                // Only snippet_html is trusted markup: the server escaped the
-                // document text and added the <mark> tags itself. Everything
-                // else — the file path above all — is arbitrary text from the
-                // filesystem and goes in as textContent, never as HTML. A file
-                // named `<img src=x onerror=...>.txt` would otherwise run
-                // script here.
-                resultsDiv.replaceChildren(...data.map(item => {
-                    const card = document.createElement('div');
-                    card.className = 'result-item';
-
-                    const path = document.createElement('div');
-                    path.className = 'result-path';
-                    path.textContent = item.path;
-
-                    const score = document.createElement('div');
-                    score.className = 'result-score';
-                    score.textContent = `Score: ${item.score.toFixed(4)}`;
-
-                    const snippet = document.createElement('div');
-                    snippet.className = 'result-snippet';
-                    snippet.innerHTML = item.snippet_html;
-
-                    card.append(path, score, snippet);
-                    return card;
-                }));
-            } catch (err) {
-                showMessage('Network Error', true);
+            const elapsed = Math.round(performance.now() - started);
+            if (data.length === 0) {
+                resultsDiv.replaceChildren();
+                setStatus(`No matches for ${query} — ${elapsed} ms`);
+                return;
             }
+            setStatus(`${data.length} ${data.length === 1 ? 'result' : 'results'} — ${elapsed} ms`);
+
+            // Only snippet_html is trusted markup: the server escaped the
+            // document text and added the <mark> tags itself. Everything else
+            // — the file path above all — is arbitrary text from the
+            // filesystem and goes in as textContent, never as HTML. A file
+            // named `<img src=x onerror=...>.txt` would otherwise run script.
+            resultsDiv.replaceChildren(...data.map(item => {
+                const card = document.createElement('div');
+                card.className = 'result';
+
+                const head = document.createElement('div');
+                head.className = 'result-head';
+
+                const name = document.createElement('span');
+                name.className = 'result-name';
+                name.textContent = item.path.split('/').pop();
+
+                const score = document.createElement('span');
+                score.className = 'result-score';
+                score.textContent = item.score.toFixed(2);
+
+                head.append(name, score);
+
+                const path = document.createElement('div');
+                path.className = 'result-path';
+                path.textContent = item.path;
+
+                const snippet = document.createElement('div');
+                snippet.className = 'result-snippet';
+                snippet.innerHTML = item.snippet_html;
+
+                card.append(head, path, snippet);
+                return card;
+            }));
+        } catch (err) {
+            if (ticket !== latest) return;
+            resultsDiv.replaceChildren();
+            setStatus('Could not reach the server.', true);
         }
-    </script>
+    }
+</script>
 </body>
 </html>
