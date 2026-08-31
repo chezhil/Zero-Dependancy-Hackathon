@@ -51,17 +51,38 @@ predate the change are detected and refused rather than answered wrongly.
 
 ## Storage: where the indexing time actually went
 
-Profiling 800 documents showed 693,000 `execute` calls — three per distinct
-term per document, to insert the term, look up its id, and insert the posting.
-Batching those into `executemany` plus one chunked `SELECT ... IN (...)` per
-document cut the statement count by three orders of magnitude.
+Four rounds of profiling, and the obvious answer was wrong three times.
 
-It barely moved the clock. Five of the six seconds were in `COMMIT`: one fsync
-per document. Committing once for the whole run took it to 1.0s, but a killed
-process would then lose everything rather than everything since the last
-commit. Committing every 50 documents keeps the crash-resume property and gets
-most of the speed, taking 800 documents from 6.9s to 2.8s. The measurement is
-the point — the obvious optimisation was not the one that mattered.
+**Round one.** 800 documents made 693,000 `execute` calls — three per distinct
+term per document, to insert the term, look up its id, and insert the posting.
+Batching them into `executemany` plus one chunked `SELECT ... IN (...)` cut the
+statement count by three orders of magnitude and bought half a second of six.
+
+**Round two.** Five of the six seconds were `COMMIT`: one fsync per document.
+A single transaction for the whole run finishes in 1.0s, but a killed process
+would lose everything rather than everything since the last commit. Committing
+every 50 documents keeps crash recovery and gets most of the speed.
+
+**Round three, the big one.** Timing each statement separately showed
+`DELETE FROM postings WHERE doc_id = ?` was 52% of the remaining work.
+`EXPLAIN QUERY PLAN` said `SCAN postings` — the table had no index on
+`doc_id`, so every re-indexed document scanned all postings, and the cost grew
+with the corpus. Indexing was superlinear and nobody had noticed, because it
+only shows up at scale. Adding `idx_postings_doc_id` took 2,000 files from 8.5s
+to 2.3s. We also dropped `idx_postings_term_id`: the `PRIMARY KEY (term_id,
+doc_id)` already gives SQLite an index with `term_id` leading, so it was pure
+insert overhead. `EXPLAIN QUERY PLAN` confirms both search queries now use the
+primary key's index, with the same plan and the same timings, and the database
+is the same size it was before the `doc_id` index was added.
+
+**Round four.** With the delete fixed, term insert and lookup were 31% of what
+was left. A term-to-id cache held for the length of one indexing run removes
+both for any word already seen, and vocabulary repeats heavily between files in
+one tree. Terms are never deleted mid-run, so a cached id cannot go stale.
+
+2,000 files: 9.4s to 2.0s, byte-for-byte the same index. None of it was
+guessable — the first two rounds were the ones we expected to matter, and they
+were worth about a tenth of what the third was.
 
 ## Package Killer: the strongest claim, and an honest one
 

@@ -212,6 +212,59 @@ class TestSync(unittest.TestCase):
         ).fetchone()[0], 0)
         conn.close()
 
+    def test_postings_are_indexed_by_doc_id(self) -> None:
+        """Without this index, re-indexing a document scans every posting.
+
+        That made indexing superlinear in corpus size — 52% of the time on a
+        2,000-file run — and it is invisible on a small one, so assert the
+        query plan rather than trusting a benchmark to catch a regression.
+        """
+        conn = db.connect(db.DB_PATH)
+        plan = " ".join(
+            row[-1] for row in conn.execute(
+                "EXPLAIN QUERY PLAN DELETE FROM postings WHERE doc_id = 1")
+        )
+        conn.close()
+
+        self.assertIn("USING", plan, f"expected an index, got: {plan}")
+        self.assertNotIn("SCAN postings", plan)
+
+    def test_term_lookups_still_use_an_index_without_a_term_id_index(self) -> None:
+        """The PRIMARY KEY (term_id, doc_id) covers term_id lookups already."""
+        conn = db.connect(db.DB_PATH)
+        indexes = {row[1] for row in conn.execute("PRAGMA index_list(postings)")}
+        plan = " ".join(
+            row[-1] for row in conn.execute(
+                "EXPLAIN QUERY PLAN SELECT term_id, COUNT(doc_id) FROM postings "
+                "WHERE term_id IN (1, 2) GROUP BY term_id")
+        )
+        conn.close()
+
+        self.assertNotIn("idx_postings_term_id", indexes)
+        self.assertNotIn("SCAN postings", plan)
+
+    def test_writer_reuses_term_ids_across_documents(self) -> None:
+        """The cache must return the same ids the database would have."""
+        shared = [Token("alpha", 0, 5), Token("beta", 6, 10)]
+        with sync.Writer(commit_every=100) as writer:
+            for index in range(3):
+                writer.add(TokenizedDocument(
+                    f"/shared{index}.txt", 1.0, "alpha beta", list(shared)))
+
+        conn = db.connect(db.DB_PATH)
+        # One row per term, not one per document-term pair.
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM terms").fetchone()[0], 2)
+        # Every posting points at a term that exists.
+        self.assertEqual(conn.execute(
+            "SELECT COUNT(*) FROM postings p LEFT JOIN terms t ON t.id = p.term_id "
+            "WHERE t.id IS NULL").fetchone()[0], 0)
+        # All three documents share the same two term ids.
+        per_doc = conn.execute(
+            "SELECT doc_id, GROUP_CONCAT(term_id) FROM postings "
+            "GROUP BY doc_id ORDER BY doc_id").fetchall()
+        conn.close()
+        self.assertEqual(len({row[1] for row in per_doc}), 1)
+
     def test_writer_and_the_standalone_call_write_the_same_rows(self) -> None:
         sync.apply_added_or_modified(self._doc("/single.txt"))
         with sync.Writer() as writer:

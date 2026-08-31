@@ -216,18 +216,31 @@ Measured on 600 text files, roughly 20 lines each, on a laptop:
 
 | | |
 |---|---|
-| Index from scratch | **0.18s** |
+| Index from scratch | **0.13s** |
 | Re-run, nothing changed | **0.04s** |
 | Search | **0.04s** |
 | Phrase search | **0.05s** |
 
-Two of those numbers were much worse before we profiled. Indexing 800 documents
-took 6.9s, of which five seconds were `COMMIT` — one fsync per document.
-Batching commits took it to 2.8s without giving up crash recovery. And
-`best_snippet` picked its excerpt by rescanning every match for every candidate
-window, which is quadratic: a 917 KB file with 20,000 occurrences of one word
-took 3.84s *per result*. A sliding window does it in 0.002s. Both stories are in
-[STDLIB.md](STDLIB.md).
+Most of those numbers were several times worse before we profiled, and none of
+the fixes were where we first looked:
+
+- **A missing index made indexing superlinear.** Re-indexing a document deletes
+  its old postings first, and `postings` had no index on `doc_id`, so every
+  document scanned the whole table. On 2,000 files that was 8.5s of an
+  otherwise 9.4s run. An index on `doc_id` — and dropping a separate `term_id`
+  index the primary key already provided — took the same corpus to 2.4s at the
+  same file size, with identical query plans for search.
+- **Committing per document cost an fsync each time**, five of six seconds on
+  800 files. Committing every 50 keeps crash recovery and takes it to 2.8s.
+- **A term-id cache across one run** removes the insert and lookup for words
+  already seen; vocabulary repeats heavily between files in a tree. 2,000 files:
+  2.4s to 2.0s.
+- **`best_snippet` was quadratic**, rescanning every match for every candidate
+  window. A 917 KB file with 20,000 occurrences of one word took 3.84s *per
+  result*; a sliding window does it in 0.002s.
+
+Indexing 2,000 files went from 9.4s to 2.0s across those changes, and produces
+byte-identical output. The stories are in [STDLIB.md](STDLIB.md).
 
 ## Tests
 
@@ -327,8 +340,8 @@ byte-identical:
 
 ```
 $ make repro
-build 1: 4d65301761ecc05872ee1aca3764672333eafcc3ddccdf367e7b35a9ebc2f4c4
-build 2: 4d65301761ecc05872ee1aca3764672333eafcc3ddccdf367e7b35a9ebc2f4c4
+build 1: 4a8b81ffdf2d2b98fce5fa620d7f1ab208d77ebbe77bd25daebba2cd58f21f54
+build 2: 4a8b81ffdf2d2b98fce5fa620d7f1ab208d77ebbe77bd25daebba2cd58f21f54
 
 PASS: byte-identical across two builds.
 ```

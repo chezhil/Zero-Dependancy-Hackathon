@@ -51,11 +51,21 @@ def classify(files: list[FileMeta]) -> SyncPlan:
     return SyncPlan(added=added, modified=modified, removed=removed)
 
 
-def _write_document(conn: sqlite3.Connection, doc: TokenizedDocument) -> None:
+def _write_document(
+    conn: sqlite3.Connection,
+    doc: TokenizedDocument,
+    known_term_ids: dict[str, int] | None = None,
+) -> None:
     """Replace *doc*'s row and all of its postings on an open connection.
 
     Takes the connection rather than opening one so a caller indexing a whole
     directory can group many documents into one transaction.
+
+    *known_term_ids* is an optional cache of term to id, carried across the
+    documents of one indexing run. Vocabulary repeats heavily between files in
+    the same tree, so after the first few documents most terms are already
+    known and neither the insert nor the lookup has to run for them. Terms are
+    never deleted while a run is in progress, so a cached id cannot go stale.
     """
     # Upsert the documents row
     conn.execute("""
@@ -84,24 +94,24 @@ def _write_document(conn: sqlite3.Connection, doc: TokenizedDocument) -> None:
             term_positions[term] = []
         term_positions[term].append([token.start, token.end, ordinal])
         
-    # Three statements per term — insert, look up, insert — is three
-    # round trips through the SQL layer for every distinct word in
-    # every document. Batched, it is a handful of statements per
-    # document regardless of vocabulary size.
-    terms = list(term_positions)
-    conn.executemany(
-        "INSERT OR IGNORE INTO terms (term) VALUES (?)",
-        [(term,) for term in terms],
-    )
-
-    term_ids: dict[str, int] = {}
-    for offset in range(0, len(terms), _ID_LOOKUP_CHUNK):
-        chunk = terms[offset:offset + _ID_LOOKUP_CHUNK]
-        placeholders = ",".join("?" for _ in chunk)
-        term_ids.update(conn.execute(
-            f"SELECT term, id FROM terms WHERE term IN ({placeholders})",
-            chunk,
-        ).fetchall())
+    # Three statements per term — insert, look up, insert — is three round
+    # trips through the SQL layer for every distinct word in every document.
+    # Batched, it is a handful of statements per document regardless of
+    # vocabulary size, and terms already seen this run cost nothing at all.
+    term_ids = {} if known_term_ids is None else known_term_ids
+    unknown = [term for term in term_positions if term not in term_ids]
+    if unknown:
+        conn.executemany(
+            "INSERT OR IGNORE INTO terms (term) VALUES (?)",
+            [(term,) for term in unknown],
+        )
+        for offset in range(0, len(unknown), _ID_LOOKUP_CHUNK):
+            chunk = unknown[offset:offset + _ID_LOOKUP_CHUNK]
+            placeholders = ",".join("?" for _ in chunk)
+            term_ids.update(conn.execute(
+                f"SELECT term, id FROM terms WHERE term IN ({placeholders})",
+                chunk,
+            ).fetchall())
 
     conn.executemany(
         "INSERT INTO postings (term_id, doc_id, term_frequency, positions_json)"
@@ -139,6 +149,8 @@ class Writer:
         self._commit_every = max(1, commit_every)
         self._pending = 0
         self._conn: sqlite3.Connection | None = None
+        #: term -> id, accumulated across this run. See ``_write_document``.
+        self._term_ids: dict[str, int] = {}
 
     def __enter__(self) -> "Writer":
         self._conn = db.connect(db.DB_PATH)
@@ -166,7 +178,7 @@ class Writer:
 
     def add(self, doc: TokenizedDocument) -> None:
         assert self._conn is not None
-        _write_document(self._conn, doc)
+        _write_document(self._conn, doc, self._term_ids)
         self._tick()
 
     def remove(self, path: str) -> None:
