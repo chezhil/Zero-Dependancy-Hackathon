@@ -1,5 +1,5 @@
-Dependency proof — Zero-Dependency Local Search Engine (Track D)
-Generated: 2026-08-30 13:53 UTC
+Dependency proof — Rummage (Zero Dependency Hackathon, Track D)
+Generated: 2026-08-31 04:09 UTC
 Python:    Python 3.14.7
 
 ==============================================================
@@ -49,10 +49,10 @@ PASS: no import resolves outside the standard library.
 $ python3.14 -S -m src.cli --help    # abridged
 usage: python -m src.cli [-h] {index,update,search,stats,serve} ...
 
-A private, offline search engine for a folder.
+Rummage: a private, offline search engine for a folder.
 
 $ python3.14 -S -m unittest discover -s tests
 ----------------------------------------------------------------------
-Ran 70 tests in 0.247s
+Ran 70 tests in 1.278s
 
 OK

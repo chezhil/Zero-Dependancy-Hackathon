@@ -1,4 +1,4 @@
-"""Prove the project imports nothing outside the standard library.
+"""Prove Rummage imports nothing outside the standard library.
 
 Parses every .py file in the repository, collects each top-level module it
 imports, and checks the set against ``sys.stdlib_module_names``. Exits 1 if

@@ -1,4 +1,4 @@
-# What we would have imported, and what we used instead
+# Rummage — what we would have imported, and what we used instead
 
 Each person adds their own entries **as they go** — this is 30% of the score
 and it does not get written the night before. Empty bullets do not count;

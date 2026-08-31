@@ -1,4 +1,4 @@
-"""Person 1 — argparse orchestrator: index, update, search, serve.
+"""Rummage's command line: index, update, search, serve, stats.
 
 Exit codes: 0 success, 1 no results / nothing to do, 2 bad args.
 Results go to stdout; diagnostics and errors go to stderr, so the search
@@ -208,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
     """
     parser = argparse.ArgumentParser(
         prog="python -m src.cli",
-        description="A private, offline search engine for a folder.",
+        description="Rummage: a private, offline search engine for a folder.",
     )
     subcommands = parser.add_subparsers(dest="command", required=True)
 

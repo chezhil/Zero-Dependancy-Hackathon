@@ -1,4 +1,4 @@
-"""Build a small sample corpus, index it, and run a guided tour of searches.
+"""Rummage: build a sample corpus, index it, and tour it with ten searches.
 
 Run it with ``make demo``. Everything lives under ``.demo/`` and touches
 neither your own index nor the repository, so it is safe to run at any time.

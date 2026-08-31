@@ -1,4 +1,4 @@
-# Zero-Dependency Local Search Engine
+# Rummage
 
 A private, offline "Google for a folder". Point it at a directory and it builds
 an inverted index, ranks results with hand-rolled TF-IDF, and serves them from
@@ -9,7 +9,8 @@ Python 3.14, standard library only. `requirements.txt` is empty and stays that
 way — the inverted index, the TF-IDF maths, the delta sync, the phrase
 matching, the HTTP server and the tokenizer are all written here.
 
-*Zero Dependency Hackathon 2026 · Track D (Data & Storage)*
+*Rummage — verb: to search thoroughly through a place, moving its contents
+about. Zero Dependency Hackathon 2026 · Track D (Data & Storage).*
 
 ```
 $ make

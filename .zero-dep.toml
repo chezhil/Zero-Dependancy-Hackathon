@@ -1,2 +1,3 @@
 track = "D"
-pitch = "A private, offline search engine for a folder: hand-rolled inverted index, TF-IDF ranking, and mtime delta sync on Python's stdlib alone."
+name = "Rummage"
+pitch = "Rummage: a private, offline search engine for a folder. Hand-rolled inverted index, TF-IDF ranking, phrase matching, and mtime delta sync on Python's stdlib alone."

@@ -1,4 +1,4 @@
-"""Build the index twice from identical inputs and compare the bytes.
+"""Rummage: build the index twice from identical inputs and compare the bytes.
 
 The Reproducible Build challenge asks for an artifact that is byte-identical
 across two builds. Ours is ``index.db``. This script generates a fixed corpus
