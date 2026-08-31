@@ -81,15 +81,15 @@ to stderr, so `search … --json | jq` works.
 
 ```
 $ python3.14 -m src.cli stats
-index      index.db (620 KB)
-documents  28
-terms      2,308 unique
-postings   5,789 term-document pairs
-tokens     13,520 indexed (stop words already dropped)
+index      index.db (720 KB)
+documents  29
+terms      2,626 unique
+postings   6,811 term-document pairs
+tokens     16,146 indexed (stop words already dropped)
 
 largest documents
-    1,140  tests/test_ranking.py
-    1,122  tests/test_tokenizer.py
+    2,014  README.md
+    1,394  STDLIB.md
 ```
 
 ## Try it on a sample corpus
@@ -190,7 +190,7 @@ src/     crawler  tokenizer  cli          ingestion and the command line
          db  sync  ranking  snippets      storage, delta sync, TF-IDF, excerpts
          server  api                      threaded HTTP and the JSON endpoint
 static/  index.html                       one file, no framework, no build step
-tests/   five suites, 70 cases
+tests/   five suites, 73 cases
 tools/   check_deps.py  repro.py          the zero-dep and determinism proofs
 ```
 
@@ -246,7 +246,7 @@ byte-identical output. The stories are in [STDLIB.md](STDLIB.md).
 
 ```
 $ make test
-Ran 70 tests in 1.28s
+Ran 73 tests in 1.28s
 OK
 ```
 
@@ -254,8 +254,10 @@ OK
 through multibyte text and length-changing case folds, a crawler that provably
 opens no files (`mock.patch` on `builtins.open`), stale postings refused rather
 than answered wrongly, snippet windows on whole word boundaries, HTML escaping
-of document text, ten concurrent HTTP requests, and `Writer` batching, rollback
-and cascade behaviour.
+of document text, ten concurrent HTTP requests, `Writer` batching, rollback
+and cascade behaviour, and two query plans asserted directly — a missing index
+made indexing superlinear once, and a benchmark on a small corpus would not
+have caught it coming back.
 
 Durability and concurrency were checked by hand, since they do not fit a unit
 test. SIGKILL to an indexer mid-run over 3,300 files, three times: integrity
