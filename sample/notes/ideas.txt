@@ -1,0 +1,8 @@
+Half-formed ideas
+
+Search across the whole laptop, not just one folder.
+A ranking model that understands headings.
+Faster startup. The delta sync already helps a lot.
+Maybe a proper query language one day.
+one more idea
+one more line

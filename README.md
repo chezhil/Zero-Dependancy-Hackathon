@@ -12,11 +12,11 @@ matching, the HTTP server and the tokenizer are all written here.
 *Rummage — verb: to search thoroughly through a place, moving its contents
 about. Zero Dependency Hackathon 2026 · Track D (Data & Storage).*
 
-**▶ [Demo video](https://drive.google.com/file/d/1KRYrG6qvrMZc8IrpktbIAIbhz-ODyHvz/view?usp=drive_link)**
+**▶ [Demo video](https://drive.google.com/file/d/1sTLcMSO8NABlaVxN9ug0--6kiHaBbted/view?usp=sharing)**
 
 ```
 $ make
-28 added, 0 modified, 0 removed (28 scanned, 0 unchanged and never read)
+49 added, 0 modified, 0 removed (49 scanned, 0 unchanged and never read)
 
 $ python3.14 -m src.cli search 'inverted index'
  7.3196  /home/you/notes/STDLIB.md
@@ -104,18 +104,36 @@ largest documents
     1,394  STDLIB.md
 ```
 
-## Try it on a sample corpus
+## Try it
+
+There is a corpus in [`sample/`](sample) — 21 text files across four
+directories, plus a PNG and a `.pyc` that should be skipped. It is written to
+make each behaviour visible rather than to look realistic.
 
 ```
-make demo
+python3.14 -m src.cli index sample
+python3.14 -m src.cli search kakapo
 ```
 
-Builds eleven small files under `.demo/`, indexes them, and runs ten searches
-against them with a line of commentary each — rare versus common terms, the
-difference quoting makes, filters, non-English text, and a re-sync that skips
-ten of the eleven files. It touches neither your own index nor the repository,
-and `make clean` removes it. Roughly thirty seconds, and it is the fastest way
-to see what the tool actually does.
+Things worth trying, and what each one shows:
+
+| Query | What it demonstrates |
+|---|---|
+| `kakapo` | A rare word — planted in exactly 3 of 21 files |
+| `index` | A common word, in 8 files. Note `code/indexer.py` still tops it, because it repeats the word 4 times — term frequency and rarity pull against each other, and you can watch them do it |
+| `delta sync` | Both words anywhere: 9 files |
+| `'"delta sync"'` | Adjacent and in order: 8. `docs/faq.md` says it backwards |
+| `'"sync delta"'` | Only `docs/faq.md` — order matters |
+| `'"state of the art"'` | Matches, even though `of` and `the` are never indexed |
+| `grüsse` | Finds `Grüße` — Unicode case folding, not ASCII |
+| `path --path utils` | Directory filter, applied in SQL before the limit |
+| `--json` | Machine-readable output, for piping |
+
+Then edit any file under `sample/` and run `update` — it will re-read that one
+and skip the rest without opening them.
+
+`make demo` does the same tour automatically against a throwaway corpus, with
+a line of commentary per step, if you would rather watch than type.
 
 ## Reading the results
 

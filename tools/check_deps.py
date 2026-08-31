@@ -10,10 +10,16 @@ import pathlib
 import sys
 
 
+#: Directories whose .py files are corpus data rather than project code.
+#: sample/ exists to be searched, not run; scanning it would let a file we
+#: never execute decide whether the dependency check passes.
+NOT_PROJECT_CODE = {"__pycache__", "sample", ".demo", ".repro"}
+
+
 def imported_modules(root: pathlib.Path) -> set[str]:
     names: set[str] = set()
     for path in sorted(root.rglob("*.py")):
-        if "__pycache__" in path.parts:
+        if NOT_PROJECT_CODE & set(path.parts):
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if isinstance(node, ast.Import):

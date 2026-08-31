@@ -1,4 +1,6 @@
 *.log
+# ...but the sample corpus deliberately contains one, to be searched.
+!sample/**/*.log
 *.py[cod]
 .DS_Store
 .demo/
