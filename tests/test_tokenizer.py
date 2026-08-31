@@ -1,4 +1,4 @@
-"""Person 1 — unittest cases for crawler + tokenizer."""
+"""Unittest cases for the crawler, the tokenizer and the command line."""
 
 import contextlib
 import io

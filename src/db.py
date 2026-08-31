@@ -1,4 +1,4 @@
-"""Person 2 — SQLite storage layer.
+"""SQLite storage layer: schema, connections, and index statistics.
 
 All mutations go through ``with conn:`` transactions and every query is
 parameterized; no string interpolation into SQL, ever.

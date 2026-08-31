@@ -1,4 +1,4 @@
-"""Person 2 — incremental sync: what changed, and applying the delta.
+"""Incremental sync: what changed, and applying the delta.
 """
 
 import json
@@ -29,11 +29,11 @@ def classify(files: list[FileMeta]) -> SyncPlan:
         conn.close()
 
     disk_files = {f.path: f.mtime for f in files}
-    
+
     added = []
     modified = []
     removed = []
-    
+
     for path, mtime in disk_files.items():
         if path not in db_files:
             added.append(path)
@@ -43,11 +43,11 @@ def classify(files: list[FileMeta]) -> SyncPlan:
             # indexed; treating that as unchanged would leave the index
             # serving text the file no longer contains.
             modified.append(path)
-            
+
     for path in db_files:
         if path not in disk_files:
             removed.append(path)
-            
+
     return SyncPlan(added=added, modified=modified, removed=removed)
 
 
@@ -75,13 +75,13 @@ def _write_document(
             mtime=excluded.mtime,
             token_count=excluded.token_count
     """, (doc.path, doc.mtime, len(doc.tokens)))
-    
+
     # Delete old postings explicitly
     cursor = conn.execute("SELECT id FROM documents WHERE path = ?", (doc.path,))
     doc_id = cursor.fetchone()[0]
-    
+
     conn.execute("DELETE FROM postings WHERE doc_id = ?", (doc_id,))
-    
+
     # Aggregate tokens. Each occurrence records its character span
     # and its ordinal among the tokens we kept. The ordinal is what
     # makes phrase matching exact: two terms are adjacent when their
@@ -93,7 +93,7 @@ def _write_document(
         if term not in term_positions:
             term_positions[term] = []
         term_positions[term].append([token.start, token.end, ordinal])
-        
+
     # Three statements per term — insert, look up, insert — is three round
     # trips through the SQL layer for every distinct word in every document.
     # Batched, it is a handful of statements per document regardless of

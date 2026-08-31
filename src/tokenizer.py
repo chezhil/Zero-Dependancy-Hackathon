@@ -1,4 +1,4 @@
-"""Person 1 — read one file and turn it into offset-bearing tokens.
+"""Read one file and turn it into offset-bearing tokens.
 
 One implementation serves both sides of search: ``tokenize`` handles a file
 on disk and ``tokenize_text`` handles a bare query string. ``ranking.search``

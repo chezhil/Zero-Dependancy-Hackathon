@@ -1,4 +1,4 @@
-"""Person 2 — unittest cases for classify / apply_*."""
+"""Unittest cases for classify, the write path and the batching Writer."""
 
 import unittest
 import tempfile
@@ -14,7 +14,7 @@ class TestSync(unittest.TestCase):
         # Initialize schema
         conn = db.connect(self.temp_db.name)
         conn.close()
-        
+
         self.original_db_path = db.DB_PATH
         db.DB_PATH = self.temp_db.name
 
@@ -35,7 +35,7 @@ class TestSync(unittest.TestCase):
             FileMeta(path='doc2.txt', mtime=150.0), # Modified
             FileMeta(path='doc3.txt', mtime=200.0), # Added
         ]
-        
+
         plan = sync.classify(files)
         self.assertIn('doc3.txt', plan.added)
         self.assertIn('doc2.txt', plan.modified)
@@ -56,7 +56,7 @@ class TestSync(unittest.TestCase):
             FileMeta(path='doc2.txt', mtime=150.0), # Modified
             FileMeta(path='doc3.txt', mtime=200.0), # Added
         ]
-        
+
         plan = sync.classify(files)
         self.assertEqual(plan.added, ['doc3.txt'])
         self.assertEqual(plan.modified, ['doc2.txt'])
@@ -81,17 +81,17 @@ class TestSync(unittest.TestCase):
             ]
         )
         sync.apply_added_or_modified(doc)
-        
+
         conn = db.connect(db.DB_PATH)
         cursor = conn.execute("SELECT path, mtime, token_count FROM documents")
         rows = cursor.fetchall()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0], ("test.txt", 123.0, 3))
-        
+
         cursor = conn.execute("SELECT term FROM terms ORDER BY term")
         terms = [r[0] for r in cursor.fetchall()]
         self.assertEqual(terms, ["hello", "world"])
-        
+
         cursor = conn.execute("SELECT term_frequency, positions_json FROM postings")
         postings = cursor.fetchall()
         self.assertEqual(len(postings), 2)
@@ -100,7 +100,7 @@ class TestSync(unittest.TestCase):
         cursor = conn.execute("SELECT * FROM postings")
         self.assertEqual(len(cursor.fetchall()), 0)
         conn.close()
-        
+
     def test_modified_clears_stale_postings(self):
         doc1 = TokenizedDocument(
             path="test.txt",
@@ -112,7 +112,7 @@ class TestSync(unittest.TestCase):
             ]
         )
         sync.apply_added_or_modified(doc1)
-        
+
         doc2 = TokenizedDocument(
             path="test.txt",
             mtime=124.0,
@@ -122,7 +122,7 @@ class TestSync(unittest.TestCase):
             ]
         )
         sync.apply_added_or_modified(doc2)
-        
+
         conn = db.connect(db.DB_PATH)
         # Should only have one posting now
         cursor = conn.execute("SELECT * FROM postings")

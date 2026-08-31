@@ -1,4 +1,4 @@
-"""Person 3 — the JSON search endpoint behind ``GET /api/search``.
+"""The JSON search endpoint behind ``GET /api/search``.
 
 Kept free of the socket so it can be unit-tested without binding a port:
 ``server.py`` owns the listener and hands the raw query string here.

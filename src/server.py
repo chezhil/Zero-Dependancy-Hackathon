@@ -1,4 +1,4 @@
-"""Person 3 — threaded HTTP dashboard.
+"""Threaded HTTP dashboard.
 
 Concurrency model, stated honestly: ``ThreadingHTTPServer`` gives each request
 its own thread, and the standard library documents ``http.server`` as not for

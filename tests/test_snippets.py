@@ -1,4 +1,4 @@
-"""Person 2 — unittest cases for excerpt selection."""
+"""Unittest cases for excerpt selection."""
 
 import tempfile
 import time

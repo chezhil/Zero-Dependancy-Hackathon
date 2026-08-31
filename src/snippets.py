@@ -1,4 +1,4 @@
-"""Person 2 — pick the best excerpt for a hit.
+"""Pick the best excerpt for a hit.
 
 The "which snippet" decision lives here once. The CLI wraps the returned
 spans in ANSI escapes and the web API wraps them in ``<mark>``; neither

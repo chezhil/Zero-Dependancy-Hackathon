@@ -1,4 +1,4 @@
-"""Person 1 — recursive directory walk. Reads no file content.
+"""Recursive directory walk. Reads no file content.
 
 The filter here is deliberately name-based only. A "sniff the first bytes"
 check would be more accurate, but opening candidate files during the walk

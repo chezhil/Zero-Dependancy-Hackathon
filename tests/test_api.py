@@ -1,4 +1,4 @@
-"""Person 3 — unittest cases for the JSON search endpoint.
+"""Unittest cases for the JSON search endpoint.
 
 These run against a real index rather than an empty one. An earlier version
 queried a term no document contained, so the result loop never executed and

@@ -1,4 +1,4 @@
-"""Person 2 — hand-rolled log-smoothed TF-IDF ranking.
+"""Hand-rolled log-smoothed TF-IDF ranking, filters and phrase matching.
 
     score(q, d) = sum over t of (1 + ln(TF_t,d)) * ln(1 + |D| / DF_t)
 
