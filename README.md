@@ -260,11 +260,13 @@ made indexing superlinear once, and a benchmark on a small corpus would not
 have caught it coming back.
 
 Durability and concurrency were checked by hand, since they do not fit a unit
-test. SIGKILL to an indexer mid-run over 3,300 files, three times: integrity
-clean, no orphaned postings, no half-written documents, every survivor count an
-exact multiple of the batch size, and `update` completed the index each time.
-Five concurrent indexer processes finish with the database intact. A server
-answering plain, phrase and filtered queries through three concurrent re-index
+test, and re-checked after every change to the write path. SIGKILL to an
+indexer mid-run over 4,000 files, three times: integrity clean, foreign keys
+clean, no orphaned postings, no half-written documents, no dangling term
+references, every survivor count an exact multiple of the batch size, and
+`update` completed the index each time. Five concurrent indexer processes
+finish with the database intact and no lock errors. Eight reader threads
+running plain, phrase and filtered queries through repeated full re-index
 passes saw no failures.
 
 ## Honest limits

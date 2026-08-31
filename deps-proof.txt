@@ -1,5 +1,5 @@
 Dependency proof — Rummage (Zero Dependency Hackathon, Track D)
-Generated: 2026-08-31 04:29 UTC
+Generated: 2026-08-31 04:37 UTC
 Python:    Python 3.14.7
 
 ==============================================================
@@ -53,6 +53,6 @@ Rummage: a private, offline search engine for a folder.
 
 $ python3.14 -S -m unittest discover -s tests
 ----------------------------------------------------------------------
-Ran 73 tests in 1.269s
+Ran 73 tests in 1.273s
 
 OK
