@@ -212,6 +212,24 @@ class TestSync(unittest.TestCase):
         ).fetchone()[0], 0)
         conn.close()
 
+    def test_rummage_db_environment_variable_sets_the_default(self) -> None:
+        """A judge should be able to run the tool from anywhere."""
+        import importlib
+        import os as _os
+
+        original = _os.environ.get("RUMMAGE_DB")
+        _os.environ["RUMMAGE_DB"] = "/tmp/from-the-environment.db"
+        try:
+            reloaded = importlib.reload(db)
+            self.assertEqual(reloaded.DB_PATH, "/tmp/from-the-environment.db")
+        finally:
+            if original is None:
+                _os.environ.pop("RUMMAGE_DB", None)
+            else:
+                _os.environ["RUMMAGE_DB"] = original
+            importlib.reload(db)
+            db.DB_PATH = self.temp_db.name
+
     def test_postings_are_indexed_by_doc_id(self) -> None:
         """Without this index, re-indexing a document scans every posting.
 

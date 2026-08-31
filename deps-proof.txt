@@ -1,5 +1,5 @@
 Dependency proof — Rummage (Zero Dependency Hackathon, Track D)
-Generated: 2026-08-31 04:37 UTC
+Generated: 2026-08-31 04:46 UTC
 Python:    Python 3.14.7
 
 ==============================================================
@@ -12,7 +12,7 @@ $ wc -c requirements.txt
 2. Every module the project imports is in the standard library
 ==============================================================
 $ python3.14 tools/check_deps.py
-25 standard-library modules imported:
+26 standard-library modules imported:
   argparse
   ast
   concurrent
@@ -21,6 +21,7 @@ $ python3.14 tools/check_deps.py
   hashlib
   html
   http
+  importlib
   io
   json
   math
@@ -53,6 +54,6 @@ Rummage: a private, offline search engine for a folder.
 
 $ python3.14 -S -m unittest discover -s tests
 ----------------------------------------------------------------------
-Ran 73 tests in 1.273s
+Ran 76 tests in 1.270s
 
 OK

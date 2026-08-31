@@ -72,12 +72,22 @@ make            # indexes the current directory
 | `search <q> --json` | Machine-readable output for piping |
 | `stats` | What the index holds |
 | `serve --port 8000` | Web dashboard |
+| `<any> --db PATH` | Use a specific index file |
 
 `make demo` runs a guided tour of all of these against a generated corpus.
 
 All prefixed with `python3.14 -m src.cli`. Exit codes: `0` success, `1` no
 results or nothing to do, `2` bad arguments. Results go to stdout, diagnostics
 to stderr, so `search … --json | jq` works.
+
+The index defaults to `./index.db`, so running from two different folders means
+two different indexes. Set `RUMMAGE_DB` once and it stops mattering:
+
+```
+export RUMMAGE_DB=~/.rummage.db
+python3.14 -m src.cli index ~/notes
+python3.14 -m src.cli search "delta sync"     # from anywhere
+```
 
 ```
 $ python3.14 -m src.cli stats
@@ -190,7 +200,7 @@ src/     crawler  tokenizer  cli          ingestion and the command line
          db  sync  ranking  snippets      storage, delta sync, TF-IDF, excerpts
          server  api                      threaded HTTP and the JSON endpoint
 static/  index.html                       one file, no framework, no build step
-tests/   five suites, 73 cases
+tests/   five suites, 76 cases
 tools/   check_deps.py  repro.py          the zero-dep and determinism proofs
 ```
 
@@ -246,7 +256,7 @@ byte-identical output. The stories are in [STDLIB.md](STDLIB.md).
 
 ```
 $ make test
-Ran 73 tests in 1.28s
+Ran 76 tests in 1.27s
 OK
 ```
 
@@ -329,8 +339,11 @@ will not corrupt it — tested with five concurrent writer processes — but the
 do redundant work and the final state is whichever finished last. There is no
 write lock.
 
-**`index.db` lives in the working directory**, not in the indexed folder, so
-running the CLI from elsewhere looks at a different index.
+**The index defaults to the working directory**, not to the indexed folder, so
+running from elsewhere looks at a different index and silently finds nothing.
+`--db PATH` or `RUMMAGE_DB` fixes it, but the default is still a trap the first
+time. Putting the index inside the folder it describes would be the better
+default; we did not want to change where files land this late.
 
 **It is slower than the library we would have imported.** We ran no benchmark
 against `whoosh`, so we will not quote a number. The honest statement is that a

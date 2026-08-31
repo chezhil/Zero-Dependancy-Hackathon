@@ -261,6 +261,28 @@ class TestCli(TokenizerTestCase):
         self.assertIn("/x/big.txt", output)
         self.assertIn("alpha", output)
 
+    def test_db_option_overrides_the_index_location(self) -> None:
+        """Without this, the tool only works from the directory it lives in."""
+        original = cli.db.DB_PATH
+        self.addCleanup(setattr, cli.db, "DB_PATH", original)
+        elsewhere = str(self.root / "chosen.db")
+
+        args = cli.build_parser().parse_args(["stats", "--db", elsewhere])
+        with contextlib.redirect_stdout(io.StringIO()), \
+                contextlib.redirect_stderr(io.StringIO()):
+            cli.main(["stats", "--db", elsewhere])
+
+        self.assertEqual(args.db, elsewhere)
+        self.assertEqual(cli.db.DB_PATH, elsewhere)
+
+    def test_db_option_is_accepted_by_every_subcommand(self) -> None:
+        parser = cli.build_parser()
+        for argv in (["index", ".", "--db", "x.db"], ["update", ".", "--db", "x.db"],
+                     ["search", "q", "--db", "x.db"], ["stats", "--db", "x.db"],
+                     ["serve", "--db", "x.db"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(parser.parse_args(argv).db, "x.db")
+
     def test_exit_codes(self) -> None:
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(cli._run_sync(self.root / "nope", rebuild=False), 2)

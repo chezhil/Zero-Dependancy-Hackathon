@@ -9,10 +9,12 @@ The schema below is frozen by the Section 1 contract sync.
 import os
 import sqlite3
 
-#: Where the index lives, relative to the directory the CLI is invoked from.
-#: Every module reaches it as ``db.DB_PATH`` rather than keeping its own copy,
-#: so the sync layer and the search layer cannot drift onto different files.
-DB_PATH = "index.db"
+#: Where the index lives. Every module reaches it as ``db.DB_PATH`` rather than
+#: keeping its own copy, so the sync layer and the search layer cannot drift
+#: onto different files. The default is relative to the working directory,
+#: which makes ``rummage`` in two different folders mean two different indexes;
+#: set ``RUMMAGE_DB`` or pass ``--db`` to point somewhere fixed instead.
+DB_PATH = os.environ.get("RUMMAGE_DB", "index.db")
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS documents (

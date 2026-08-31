@@ -210,13 +210,22 @@ def build_parser() -> argparse.ArgumentParser:
         prog="python -m src.cli",
         description="Rummage: a private, offline search engine for a folder.",
     )
+    # Shared by every subcommand, so `search foo --db /path` reads naturally
+    # rather than forcing the option before the subcommand.
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument(
+        "--db",
+        metavar="PATH",
+        help="Index file to use (default: $RUMMAGE_DB, else ./index.db)",
+    )
+
     subcommands = parser.add_subparsers(dest="command", required=True)
 
     for name, help_text in (
         ("index", "Build the index from scratch"),
         ("update", "Re-sync; unchanged files are skipped without being read"),
     ):
-        subcommand = subcommands.add_parser(name, help=help_text)
+        subcommand = subcommands.add_parser(name, help=help_text, parents=[common])
         subcommand.add_argument(
             "directory",
             nargs="?",
@@ -226,7 +235,7 @@ def build_parser() -> argparse.ArgumentParser:
         )
 
     search_command = subcommands.add_parser(
-        "search", help="Ranked hits with highlighted snippets"
+        "search", help="Ranked hits with highlighted snippets", parents=[common]
     )
     search_command.add_argument(
         "query",
@@ -244,9 +253,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="Emit results as JSON instead of highlighted text",
     )
 
-    subcommands.add_parser("stats", help="Report what the index contains")
+    subcommands.add_parser(
+        "stats", help="Report what the index contains", parents=[common]
+    )
 
-    serve_command = subcommands.add_parser("serve", help="Web dashboard")
+    serve_command = subcommands.add_parser(
+        "serve", help="Web dashboard", parents=[common]
+    )
     serve_command.add_argument(
         "--port", type=_port, default=8000, help="Port to listen on (default: 8000)"
     )
@@ -257,6 +270,10 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments and dispatch to the four subcommands."""
     args = build_parser().parse_args(argv)
+
+    # Every module reads db.DB_PATH at call time, so setting it here is enough.
+    if args.db:
+        db.DB_PATH = args.db
 
     if args.command in ("index", "update"):
         return _run_sync(args.directory, rebuild=args.command == "index")
