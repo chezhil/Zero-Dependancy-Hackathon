@@ -12,6 +12,8 @@ matching, the HTTP server and the tokenizer are all written here.
 *Rummage — verb: to search thoroughly through a place, moving its contents
 about. Zero Dependency Hackathon 2026 · Track D (Data & Storage).*
 
+**▶ [Demo video](https://drive.google.com/file/d/1KRYrG6qvrMZc8IrpktbIAIbhz-ODyHvz/view?usp=drive_link)**
+
 ```
 $ make
 28 added, 0 modified, 0 removed (28 scanned, 0 unchanged and never read)
