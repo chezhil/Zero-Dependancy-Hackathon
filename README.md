@@ -55,8 +55,8 @@ There is nothing to install. You need Python 3.14 — `brew install python@3.14`
 or `sudo apt install python3.14`. No virtualenv, no build step.
 
 ```
-git clone https://github.com/chezhil/Zero-Dependancy-Hackathon.git
-cd Zero-Dependancy-Hackathon
+git clone https://github.com/chezhil/Rummage.git
+cd Rummage
 make            # indexes the current directory
 ```
 
