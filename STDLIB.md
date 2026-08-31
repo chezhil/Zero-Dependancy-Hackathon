@@ -1,8 +1,8 @@
 # Rummage — what we would have imported, and what we used instead
 
-Each person adds their own entries **as they go** — this is 30% of the score
-and it does not get written the night before. Empty bullets do not count;
-real substitutions do.
+Every third-party package this project would ordinarily have depended on, what
+replaced it from the standard library, and why that replacement is honest
+rather than a technicality.
 
 Weekly download counts are from [pypistats.org](https://pypistats.org),
 fetched 31 August 2026 (`chardet` and `python-magic` on the 30th, when the
@@ -82,9 +82,13 @@ was left. A term-to-id cache held for the length of one indexing run removes
 both for any word already seen, and vocabulary repeats heavily between files in
 one tree. Terms are never deleted mid-run, so a cached id cannot go stale.
 
-2,000 files: 9.4s to 2.0s, byte-for-byte the same index. None of it was
-guessable — the first two rounds were the ones we expected to matter, and they
-were worth about a tenth of what the third was.
+2,000 files: 9.4s to 1.8s, byte-for-byte the same index.
+
+None of it was guessable from reading the code. Round one was the change we
+were most confident about — 693,000 statements is obviously too many — and it
+was worth the least of the four. The largest single win was a one-line schema
+change nobody had thought about, found only because we timed each statement
+separately instead of trusting the function-level profile.
 
 ## Package Killer: the strongest claim, and an honest one
 
@@ -99,7 +103,7 @@ installs of a thing already in the box.
 Two others of the same size: **`charset-normalizer` (269M/wk)**, replaced by a
 strict UTF-8 read with an `errors="ignore"` retry — we never needed to identify
 an encoding, only to avoid crashing on a file that is not clean UTF-8 — and
-**`pytest` (180M/wk)**, replaced by `unittest` plus `unittest.mock` across 70
+**`pytest` (180M/wk)**, replaced by `unittest` plus `unittest.mock` across 76
 tests, including `mock.patch("builtins.open")` to prove the crawler opens no
 files.
 

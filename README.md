@@ -32,11 +32,11 @@ Five seconds, one command:
 
 ```
 $ make deps
-25 standard-library modules imported:
+26 standard-library modules imported:
   argparse, ast, concurrent, contextlib, dataclasses, hashlib, html,
-  http, io, json, math, os, pathlib, re, shutil, socket, sqlite3,
-  subprocess, sys, tempfile, threading, time, traceback, unittest,
-  urllib
+  http, importlib, io, json, math, os, pathlib, re, shutil, socket,
+  sqlite3, subprocess, sys, tempfile, threading, time, traceback,
+  unittest, urllib
 
 first-party packages: src
 
@@ -163,7 +163,7 @@ crawler.walk ─▶ sync.classify ─▶ tokenizer.tokenize ─▶ sync.Writer �
 **The walk reads no file contents.** `crawler.walk` collects nothing but paths
 and mtimes. That looks like a pointless restriction until you see what it buys:
 `sync.classify` can decide what changed before anything is opened, so an
-unchanged file is never read on a re-run. Indexing 600 files takes 0.18s; a
+unchanged file is never read on a re-run. Indexing 600 files takes 0.13s; a
 re-run where nothing changed takes 0.04s. That gap is the entire reason
 `FileMeta` exists as a type separate from `TokenizedDocument`.
 
@@ -222,7 +222,8 @@ one is rare. That is IDF doing its job, and `tests/test_ranking.py` asserts it.
 
 ## Performance
 
-Measured on 600 text files, roughly 20 lines each, on a laptop:
+Measured on 600 text files of roughly 20 lines each, on a laptop. Median of
+five runs; a first run against a cold page cache is nearer 0.18s.
 
 | | |
 |---|---|
@@ -244,13 +245,14 @@ the fixes were where we first looked:
   800 files. Committing every 50 keeps crash recovery and takes it to 2.8s.
 - **A term-id cache across one run** removes the insert and lookup for words
   already seen; vocabulary repeats heavily between files in a tree. 2,000 files:
-  2.4s to 2.0s.
+  2.4s to 1.8s.
 - **`best_snippet` was quadratic**, rescanning every match for every candidate
-  window. A 917 KB file with 20,000 occurrences of one word took 3.84s *per
+  window. A 918 KB file with 20,000 occurrences of one word took 3.84s *per
   result*; a sliding window does it in 0.002s.
 
-Indexing 2,000 files went from 9.4s to 2.0s across those changes, and produces
-byte-identical output. The stories are in [STDLIB.md](STDLIB.md).
+Indexing 2,000 files went from 9.4s to 1.8s across those changes, and produces
+byte-identical output. The intermediate figures were each measured at the point
+they describe; the first and last are reproducible today. The stories are in [STDLIB.md](STDLIB.md).
 
 ## Tests
 
@@ -331,8 +333,9 @@ authentication: anything indexed is readable by anyone who can reach the port.
 
 **Crashes cost bounded redo, not corruption.** Indexing commits every 50
 documents. A killed process loses at most that batch, and `update` re-indexes
-it. Committing per document would be safer by a hair and 2.5× slower;
-committing once per run would be faster and would lose everything.
+it. Committing per document would be safer by a hair and roughly 8× slower — 600
+documents take 0.05s batched and 0.39s one at a time; committing once per run
+would be faster still and would lose everything.
 
 **Concurrency is last-writer-wins.** Several `index` runs against one database
 will not corrupt it — tested with five concurrent writer processes — but they
