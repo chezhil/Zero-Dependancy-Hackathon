@@ -8,6 +8,7 @@ output stays pipeable.
 import argparse
 import json
 import os
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -80,22 +81,32 @@ def _run_sync(directory: Path, *, rebuild: bool) -> int:
 
     touched = 0
     unreadable = 0
+
     # One writer for the run, committing in batches. Committing per document
     # would spend most of the wall clock in fsync.
-    with Writer() as writer:
-        for path in plan.added + plan.modified:
-            try:
-                document = tokenizer.tokenize(path)
-            except OSError as error:
-                # A permission-denied file, or one deleted between the walk
-                # and the read, must not abandon the rest of the directory.
-                print(f"warning: skipped {path}: {error.strerror}", file=sys.stderr)
-                unreadable += 1
-                continue
-            writer.add(document)
-            touched += 1
-        for path in plan.removed:
-            writer.remove(path)
+    try:
+        with Writer() as writer:
+            for path in plan.added + plan.modified:
+                try:
+                    document = tokenizer.tokenize(path)
+                except OSError as error:
+                    # A permission-denied file, or one deleted between the walk
+                    # and the read, must not abandon the rest of the directory.
+                    print(f"warning: skipped {path}: {error.strerror}",
+                          file=sys.stderr)
+                    unreadable += 1
+                    continue
+                writer.add(document)
+                touched += 1
+            for path in plan.removed:
+                writer.remove(path)
+    except sqlite3.OperationalError as error:
+        # Another writer held the database longer than the busy timeout. The
+        # batch rolls back, so the index is intact and re-running finishes the
+        # job; a traceback would suggest otherwise.
+        print(f"error: {error}. Another index run may be in progress — "
+              f"re-run to finish.", file=sys.stderr)
+        return EXIT_NO_RESULTS
 
     if touched == 0 and not plan.removed:
         print(f"{len(files)} files scanned, nothing changed.", file=sys.stderr)

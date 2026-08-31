@@ -200,7 +200,7 @@ src/     crawler  tokenizer  cli          ingestion and the command line
          db  sync  ranking  snippets      storage, delta sync, TF-IDF, excerpts
          server  api                      threaded HTTP and the JSON endpoint
 static/  index.html                       one file, no framework, no build step
-tests/   five suites, 76 cases
+tests/   five suites, 78 cases
 tools/   check_deps.py  repro.py          the zero-dep and determinism proofs
 ```
 
@@ -258,7 +258,7 @@ they describe; the first and last are reproducible today. The stories are in [ST
 
 ```
 $ make test
-Ran 76 tests in 1.27s
+Ran 78 tests in 1.28s
 OK
 ```
 
@@ -276,8 +276,8 @@ test, and re-checked after every change to the write path. SIGKILL to an
 indexer mid-run over 4,000 files, three times: integrity clean, foreign keys
 clean, no orphaned postings, no half-written documents, no dangling term
 references, every survivor count an exact multiple of the batch size, and
-`update` completed the index each time. Five concurrent indexer processes
-finish with the database intact and no lock errors. Eight reader threads
+`update` completed the index each time. Twelve concurrent indexer processes finish with the
+database intact, no lock errors and no tracebacks. Eight reader threads
 running plain, phrase and filtered queries through repeated full re-index
 passes saw no failures.
 
@@ -338,9 +338,13 @@ documents take 0.05s batched and 0.39s one at a time; committing once per run
 would be faster still and would lose everything.
 
 **Concurrency is last-writer-wins.** Several `index` runs against one database
-will not corrupt it — tested with five concurrent writer processes — but they
-do redundant work and the final state is whichever finished last. There is no
-write lock.
+will not corrupt it — tested up to twelve concurrent writer processes — but
+they do redundant work and the final state is whichever finished last. There is
+no write lock. Two specific races are handled rather than hoped about: a run
+whose cached term ids are invalidated by another run resetting the index
+re-resolves them instead of failing, and a writer that waits out the busy
+timeout reports it and exits 1 rather than raising, since its batch rolled back
+and re-running finishes the job.
 
 **The index defaults to the working directory**, not to the indexed folder, so
 running from elsewhere looks at a different index and silently finds nothing.

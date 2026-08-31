@@ -178,7 +178,19 @@ class Writer:
 
     def add(self, doc: TokenizedDocument) -> None:
         assert self._conn is not None
-        _write_document(self._conn, doc, self._term_ids)
+        try:
+            _write_document(self._conn, doc, self._term_ids)
+        except sqlite3.IntegrityError:
+            # A second `index` run against the same database resets it, which
+            # deletes the terms this run has cached ids for and the document
+            # row just written. The cached id then points at nothing and the
+            # posting insert trips the foreign key. Drop the cache, which
+            # forces every id to be resolved from the database again, and
+            # write the document once more. Concurrent indexing is still
+            # last-writer-wins — this only stops it being last-writer-wins
+            # with a traceback.
+            self._term_ids.clear()
+            _write_document(self._conn, doc, self._term_ids)
         self._tick()
 
     def remove(self, path: str) -> None:

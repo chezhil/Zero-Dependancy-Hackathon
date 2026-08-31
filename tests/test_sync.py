@@ -261,6 +261,41 @@ class TestSync(unittest.TestCase):
         self.assertNotIn("idx_postings_term_id", indexes)
         self.assertNotIn("SCAN postings", plan)
 
+    def test_writer_recovers_when_another_run_resets_the_index(self) -> None:
+        """A concurrent `index` deletes the terms this run has cached ids for.
+
+        The cached id then points at nothing and the posting insert trips the
+        foreign key. Concurrent indexing stays last-writer-wins, but it should
+        not be last-writer-wins with a traceback.
+        """
+        doc = TokenizedDocument(
+            "/shared.txt", 1.0, "alpha beta",
+            [Token("alpha", 0, 5), Token("beta", 6, 10)],
+        )
+        with sync.Writer(commit_every=1) as writer:
+            writer.add(doc)
+            self.assertTrue(writer._term_ids, "ids should be cached by now")
+
+            # Stand in for another process resetting the database.
+            db.reset(db.DB_PATH)
+
+            writer.add(doc)  # must not raise
+
+        conn = db.connect(db.DB_PATH)
+        self.assertEqual(conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0], 1)
+        self.assertEqual(conn.execute(
+            "SELECT COUNT(*) FROM postings p LEFT JOIN terms t ON t.id = p.term_id "
+            "WHERE t.id IS NULL").fetchone()[0], 0)
+        conn.close()
+
+    def test_connections_wait_rather_than_failing_on_a_busy_database(self) -> None:
+        """The default five-second timeout is short for batched writers."""
+        conn = db.connect(db.DB_PATH)
+        timeout_ms = conn.execute("PRAGMA busy_timeout").fetchone()[0]
+        conn.close()
+
+        self.assertGreaterEqual(timeout_ms, 30000)
+
     def test_writer_reuses_term_ids_across_documents(self) -> None:
         """The cache must return the same ids the database would have."""
         shared = [Token("alpha", 0, 5), Token("beta", 6, 10)]

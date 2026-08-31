@@ -74,6 +74,11 @@ def connect(db_path: str) -> sqlite3.Connection:
     """
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON;")
+    # Writers hold the database for the length of a batch. The default busy
+    # timeout is five seconds, which several `index` runs against one database
+    # can exhaust; waiting is almost always better than failing, since the
+    # other writer is about to commit.
+    conn.execute("PRAGMA busy_timeout = 30000;")
     conn.executescript(SCHEMA)
     # Same input, same output, no side effects — telling SQLite so lets it
     # cache and reorder calls.

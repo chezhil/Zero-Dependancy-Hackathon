@@ -103,7 +103,7 @@ installs of a thing already in the box.
 Two others of the same size: **`charset-normalizer` (269M/wk)**, replaced by a
 strict UTF-8 read with an `errors="ignore"` retry — we never needed to identify
 an encoding, only to avoid crashing on a file that is not clean UTF-8 — and
-**`pytest` (180M/wk)**, replaced by `unittest` plus `unittest.mock` across 76
+**`pytest` (180M/wk)**, replaced by `unittest` plus `unittest.mock` across 78
 tests, including `mock.patch("builtins.open")` to prove the crawler opens no
 files.
 
